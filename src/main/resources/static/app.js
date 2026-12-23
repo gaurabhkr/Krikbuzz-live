@@ -46,23 +46,23 @@ function showAppView() {
 }
 function renderAuthArea() {
   const el = $("authArea");
-  if (state.token && state.user) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "link-btn";
-    btn.textContent = "Sign out (" + state.user.email + ")";
-    btn.onclick = () => {
-      state.token = null;
-      state.user = null;
-      localStorage.removeItem(LS_TOKEN);
-      closeWs();
-      renderAuthArea();
-      showAuthView();
-    };
-    el.replaceChildren(btn);
-  } else {
+  if (!state.token) {
     el.textContent = "";
+    return;
   }
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "link-btn";
+  btn.textContent = "Sign out" + (state.user ? " (" + state.user.email + ")" : "");
+  btn.onclick = () => {
+    state.token = null;
+    state.user = null;
+    localStorage.removeItem(LS_TOKEN);
+    closeWs();
+    renderAuthArea();
+    showAuthView();
+  };
+  el.replaceChildren(btn);
 }
 
 $("authSwitchBtn").addEventListener("click", () => {
@@ -103,6 +103,7 @@ async function initApp() {
     state.user = await api("/me");
     if (state.user.role === "ADMIN") $("adminSimulate").hidden = false;
   } catch { /* keep cached */ }
+  renderAuthArea();
   loadOverSelect();
   await Promise.all([refreshScoreboard(), refreshLeaderboard(), refreshChat()]);
   connectWs();
