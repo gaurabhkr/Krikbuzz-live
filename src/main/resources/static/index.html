@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Krikbuzz Live</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Krikbuzz <span>Live</span></h1>
+    <div id="authArea" class="auth-area"></div>
+  </header>
+
+  <main>
+    <!-- Auth view -->
+    <section id="authView" class="view card" hidden>
+      <h2 id="authTitle">Sign in</h2>
+      <p class="auth-switch">
+        <button id="authSwitchBtn" class="link-btn" type="button">Create account instead</button>
+      </p>
+      <form id="authForm">
+        <label for="authEmail">Email</label>
+        <input id="authEmail" name="email" type="email" autocomplete="email" required>
+        <label for="authPassword">Password</label>
+        <input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="8" required>
+        <label id="authNameLabel" for="authName" hidden>Name</label>
+        <input id="authName" name="name" type="text" autocomplete="name" hidden>
+        <p id="authError" class="error" role="alert" hidden></p>
+        <button type="submit" class="primary">Continue</button>
+      </form>
+    </section>
+
+    <!-- App view -->
+    <section id="appView" class="view" hidden>
+      <div class="scorecard card">
+        <div class="score-line">
+          <span id="scoreRuns" class="score">–</span>
+          <span class="score-sub">runs · <span id="scoreWickets">–</span> wkts</span>
+        </div>
+        <div class="score-meta">
+          <span id="scoreOvers">–</span> overs
+          · RR <span id="scoreRR">–</span>
+        </div>
+      </div>
+
+      <div class="grid">
+        <section class="card">
+          <h2>Live feed</h2>
+          <ul id="feed" class="feed" aria-live="polite">
+            <li class="empty">Waiting for the first ball…</li>
+          </ul>
+        </section>
+
+        <section class="card">
+          <h2>Predict the next over</h2>
+          <form id="predictionForm">
+            <label for="predOver">Over number</label>
+            <select id="predOver" name="over"></select>
+            <fieldset>
+              <legend>Runs in the over</legend>
+              <label><input type="radio" name="bucket" value="0" checked> 0–5</label>
+              <label><input type="radio" name="bucket" value="1"> 6–10</label>
+              <label><input type="radio" name="bucket" value="2"> 11+</label>
+            </fieldset>
+            <p id="predictionMessage" class="message" role="status" hidden></p>
+            <button type="submit" class="primary">Predict</button>
+          </form>
+          <h2>Leaderboard</h2>
+          <ol id="leaderboard" class="leaderboard">
+            <li class="empty">No predictions yet.</li>
+          </ol>
+        </section>
+
+        <section class="card">
+          <h2>Ask the match</h2>
+          <form id="askForm">
+            <label for="askInput" class="sr-only">Ask a question about the match</label>
+            <input id="askInput" type="text" placeholder="e.g. What is the score?" required>
+            <p id="askAnswer" class="answer" role="status" hidden></p>
+            <button type="submit" class="primary">Ask</button>
+          </form>
+        </section>
+
+        <section class="card">
+          <h2>Fan chat</h2>
+          <ul id="chat" class="chat" aria-live="polite">
+            <li class="empty">No messages yet.</li>
+          </ul>
+          <form id="chatForm">
+            <label for="chatInput" class="sr-only">Message</label>
+            <input id="chatInput" type="text" maxlength="500" placeholder="Cheer for your team…" required>
+            <p id="chatError" class="error" role="alert" hidden></p>
+            <button type="submit" class="primary">Send</button>
+          </form>
+        </section>
+      </div>
+
+      <p id="connectionBadge" class="connection" role="status">connecting…</p>
+      <button id="adminSimulate" class="admin" hidden>Force a six (admin)</button>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

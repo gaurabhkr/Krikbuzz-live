@@ -1,0 +1,271 @@
+/* Krikbuzz Live — vanilla SPA (functional, minimal; UI polish later). */
+"use strict";
+
+const API = "/api";
+const MATCH = "demo";
+const LS_TOKEN = "krikbuzz_token";
+const LS_SEQ = "krikbuzz_lastSeq";
+
+const $ = (id) => document.getElementById(id);
+const state = {
+  token: localStorage.getItem(LS_TOKEN),
+  user: null,
+  lastSeq: parseInt(localStorage.getItem(LS_SEQ) || "0", 10),
+  ws: null,
+};
+
+/* ---------- small helpers ---------- */
+async function api(path, options = {}) {
+  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+  if (state.token) headers.Authorization = "Bearer " + state.token;
+  const res = await fetch(API + path, { ...options, headers });
+  let body = null;
+  try { body = await res.json(); } catch { /* no body */ }
+  if (!res.ok) {
+    const err = new Error((body && body.error) || "Request failed (" + res.status + ")");
+    err.status = res.status;
+    throw err;
+  }
+  return body;
+}
+
+function setMessage(el, text, kind) {
+  el.textContent = text;
+  el.hidden = !text;
+  el.className = kind || "message";
+}
+
+/* ---------- auth ---------- */
+function showAuthView() {
+  $("appView").hidden = true;
+  $("authView").hidden = false;
+}
+function showAppView() {
+  $("authView").hidden = true;
+  $("appView").hidden = false;
+}
+function renderAuthArea() {
+  const el = $("authArea");
+  if (state.token && state.user) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "link-btn";
+    btn.textContent = "Sign out (" + state.user.email + ")";
+    btn.onclick = () => {
+      state.token = null;
+      state.user = null;
+      localStorage.removeItem(LS_TOKEN);
+      closeWs();
+      renderAuthArea();
+      showAuthView();
+    };
+    el.replaceChildren(btn);
+  } else {
+    el.textContent = "";
+  }
+}
+
+$("authSwitchBtn").addEventListener("click", () => {
+  const signup = $("authNameLabel").hidden;
+  $("authNameLabel").hidden = !signup;
+  $("authName").hidden = !signup;
+  $("authTitle").textContent = signup ? "Create account" : "Sign in";
+  $("authSwitchBtn").textContent = signup ? "Have an account? Sign in" : "Create account instead";
+});
+
+$("authForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const isSignup = !$("authName").hidden;
+  const payload = {
+    email: $("authEmail").value.trim(),
+    password: $("authPassword").value,
+  };
+  if (isSignup) payload.name = $("authName").value.trim();
+  try {
+    const data = await api("/auth/" + (isSignup ? "signup" : "login"), {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    state.token = data.token;
+    state.user = data.user;
+    localStorage.setItem(LS_TOKEN, state.token);
+    renderAuthArea();
+    initApp();
+  } catch (err) {
+    setMessage($("authError"), err.message, "error");
+  }
+});
+
+/* ---------- app boot ---------- */
+async function initApp() {
+  showAppView();
+  try {
+    state.user = await api("/me");
+    if (state.user.role === "ADMIN") $("adminSimulate").hidden = false;
+  } catch { /* keep cached */ }
+  loadOverSelect();
+  await Promise.all([refreshScoreboard(), refreshLeaderboard(), refreshChat()]);
+  connectWs();
+}
+
+async function refreshScoreboard() {
+  try {
+    const match = await api("/matches/" + MATCH);
+    const sb = match.scoreboard;
+    $("scoreRuns").textContent = sb.runs;
+    $("scoreWickets").textContent = sb.wickets;
+    $("scoreOvers").textContent = sb.oversLabel;
+    $("scoreRR").textContent = Number(sb.runRate).toFixed(2);
+    // Predictions are for upcoming overs.
+    const overSelect = $("predOver");
+    if (overSelect.options.length === 0) {
+      for (let o = sb.overNumber; o <= 20; o++) {
+        const opt = document.createElement("option");
+        opt.value = o;
+        opt.textContent = "Over " + o;
+        overSelect.appendChild(opt);
+      }
+    }
+  } catch (err) {
+    $("scoreRuns").textContent = "–";
+    setMessage($("predictionMessage"), "Scoreboard unavailable: " + err.message, "error");
+  }
+}
+
+function appendFeed(ball) {
+  const feed = $("feed");
+  if (feed.querySelector(".empty")) feed.replaceChildren();
+  const li = document.createElement("li");
+  const seq = document.createElement("span");
+  seq.className = "ball-seq";
+  seq.textContent = ball.seq + ".";
+  const text = document.createElement("span");
+  const wicket = ball.wicket ? " · WICKET" : "";
+  text.textContent = (ball.commentary || "") + wicket;
+  li.append(seq, text);
+  feed.insertBefore(li, feed.firstChild);
+  while (feed.children.length > 50) feed.lastChild.remove();
+  if (ball.seq > state.lastSeq) {
+    state.lastSeq = ball.seq;
+    localStorage.setItem(LS_SEQ, String(state.lastSeq));
+  }
+  refreshScoreboard();
+}
+
+/* ---------- WebSocket ---------- */
+function connectWs() {
+  closeWs();
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  const ws = new WebSocket(proto + "//" + location.host + "/ws?matchId=" + MATCH + "&since=" + state.lastSeq);
+  state.ws = ws;
+  const badge = $("connectionBadge");
+  badge.textContent = "connecting…";
+  badge.className = "connection";
+  ws.onopen = () => { badge.textContent = "live"; badge.className = "connection online"; };
+  ws.onmessage = (ev) => {
+    try { appendFeed(JSON.parse(ev.data)); } catch { /* ignore malformed */ }
+  };
+  ws.onclose = () => { badge.textContent = "reconnecting…"; badge.className = "connection offline"; setTimeout(connectWs, 2000); };
+  ws.onerror = () => ws.close();
+}
+function closeWs() {
+  if (state.ws) { state.ws.onclose = null; state.ws.close(); state.ws = null; }
+}
+
+/* ---------- predictions ---------- */
+$("predictionForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const bucket = document.querySelector('input[name="bucket"]:checked').value;
+  try {
+    await api("/matches/" + MATCH + "/predictions", {
+      method: "POST",
+      body: JSON.stringify({ innings: 1, over: parseInt($("predOver").value, 10), bucket: parseInt(bucket, 10) }),
+    });
+    setMessage($("predictionMessage"), "Prediction saved!", "message");
+    refreshLeaderboard();
+  } catch (err) {
+    setMessage($("predictionMessage"), err.message, "error");
+  }
+});
+
+async function refreshLeaderboard() {
+  try {
+    const rows = await api("/matches/" + MATCH + "/leaderboard");
+    const ol = $("leaderboard");
+    if (!rows.length) { ol.replaceChildren(emptyItem("No predictions yet.")); return; }
+    ol.replaceChildren(...rows.slice(0, 10).map((r) => {
+      const li = document.createElement("li");
+      li.textContent = "User #" + r.userId + " — " + r.points + " pts";
+      return li;
+    }));
+  } catch { /* keep */ }
+}
+
+/* ---------- ask ---------- */
+$("askForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const q = $("askInput").value.trim();
+  try {
+    const data = await api("/matches/" + MATCH + "/ask", { method: "POST", body: JSON.stringify({ question: q }) });
+    setMessage($("askAnswer"), data.answer, "answer");
+  } catch (err) {
+    setMessage($("askAnswer"), err.message, "error");
+  }
+});
+
+/* ---------- chat ---------- */
+async function refreshChat() {
+  try {
+    const messages = await api("/matches/" + MATCH + "/messages");
+    const ul = $("chat");
+    if (!messages.length) { ul.replaceChildren(emptyItem("No messages yet.")); return; }
+    ul.replaceChildren(...messages.map((m) => {
+      const li = document.createElement("li");
+      const meta = document.createElement("span");
+      meta.className = "chat-meta";
+      meta.textContent = "User #" + m.userId + " · " + new Date(m.createdAt).toLocaleTimeString();
+      li.append(meta, m.text);
+      return li;
+    }));
+  } catch { /* keep */ }
+}
+
+$("chatForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("chatInput").value.trim();
+  try {
+    await api("/matches/" + MATCH + "/chat", { method: "POST", body: JSON.stringify({ text }) });
+    $("chatInput").value = "";
+    setMessage($("chatError"), "", "");
+    refreshChat();
+  } catch (err) {
+    setMessage($("chatError"), err.message, "error");
+  }
+});
+
+/* ---------- admin ---------- */
+$("adminSimulate").addEventListener("click", async () => {
+  try {
+    await api("/matches/" + MATCH + "/simulate", { method: "POST", body: JSON.stringify({ force: "six" }) });
+  } catch (err) {
+    setMessage($("predictionMessage"), "Simulate failed: " + err.message, "error");
+  }
+});
+
+/* ---------- misc ---------- */
+function emptyItem(text) {
+  const li = document.createElement("li");
+  li.className = "empty";
+  li.textContent = text;
+  return li;
+}
+async function loadOverSelect() { /* populated by refreshScoreboard */ }
+
+/* ---------- boot ---------- */
+if (state.token) {
+  renderAuthArea();
+  initApp();
+} else {
+  renderAuthArea();
+  showAuthView();
+}

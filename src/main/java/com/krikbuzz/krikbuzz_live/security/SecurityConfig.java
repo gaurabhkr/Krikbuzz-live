@@ -33,6 +33,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/health", "/api/auth/**", "/error", "/ws/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/matches/**").permitAll()
+                .requestMatchers("/", "/index.html", "/styles.css", "/app.js", "/favicon.ico", "/static/**").permitAll()
                 .anyRequest().authenticated())
             .exceptionHandling(e -> e.authenticationEntryPoint((request, response, authException) -> {
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
