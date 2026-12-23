@@ -53,19 +53,30 @@ concat (absolute method paths don't exist → `/api/me` in its own controller).
 - [x] Tests: 34/34 green (1 skipped = deferred WS flake)
 - [x] Commit `bfa143d` "Phase D: predictions + chat"
 
-## Phase E — AI Layer (next, 24 Dec)
+## Phase E — AI Layer ✅ DONE (rating 8/10, 24 Dec)
 
-- [ ] Phrase-bank commentary: LLM-generated library (startup) + local assembly per ball; fallback templates; never blocks feed
-- [ ] Grounded "Ask the match": intent → DB compute → LLM formats only → number verification → refusal
-- [ ] `ai_usage_log` entity + repository + logging in AI calls
-- [ ] Quota guard @80% → fallback
-- [ ] Tests: commentary line per ball, ask refuses unknown, numbers verified
-- [ ] Commit Phase E
+- [x] Phrase-bank commentary (template fallback always; optional LLM enrichment hook)
+- [x] Grounded "Ask the match": intent → DB compute → LLM formats only → number verification → refusal (200 scripted)
+- [x] `ai_usage_log` V4 table + entity/repo
+- [x] Optional OpenAI-compatible LLM client (Groq via GROQ_API_KEY); graceful no-key fallback
+- [x] Tests: Commentary 1, Ask 2 — green
+- [x] Commit `610abb3`
 
-## Next (Phases F→G)
+## Phase F — Functional Frontend ✅ DONE (rating 8/10, 24 Dec)
 
-- F Functional frontend (minimal wiring)
-- G Docs, deploy (Render + Neon), verify live, walkthrough
+- [x] Vanilla SPA (index.html/styles.css/app.js) served by Boot — no toolchain
+- [x] Auth (login/signup, token in localStorage, sign out), role-aware admin simulate
+- [x] Scoreboard, live WS feed (replay via since=lastSeq, reconnect), predictions, leaderboard, chat, ask
+- [x] M7 states: loading/empty/error visible; labels, focus-visible, aria-live, sr-only
+- [x] Security: static paths permitted; verified smoke `html 200 · css 200 · js 200 · matches 200 · health ok`
+- [x] Commit `f0820ac`
+
+## Phase G — Docs + Deploy (next)
+
+- [ ] README.md + ARCHITECTURE.md final; SECURITY.md posture
+- [ ] Deploy: Render Web Service + Neon Postgres + keep-awake ping (needs creds)
+- [ ] Full contract suite vs live URL from incognito; no-secrets history check
+- [ ] Walkthrough rehearsal; UI polish loop with hallmark after mandatory green
 - D Predictions & Chat
 - E AI layer (phrase-bank, grounded ask, usage log)
 - F Functional frontend (minimal wiring)

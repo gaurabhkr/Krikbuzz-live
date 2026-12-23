@@ -23,7 +23,7 @@ Authoritative reference lives in `plan.md`; this file is the **running account o
 
 | # | Pending decision | Options | Affects |
 |---|---|---|---|
-| P1 | **Frontend approach for Phase F** (functional, minimal): (a) React + Vite + Tailwind per plan, static build served by Boot — extra toolchain + time; (b) single-page vanilla HTML/CSS/JS served from Boot — fastest, still mobile-first, all M7 states | Ask user | Phase F |
+| P1 | **Frontend approach for Phase F** — **RESOLVED: vanilla SPA** (user confirmed; static served by Boot; no-JS-safe login view; React later only as post-hackathon migration note) | User | Phase F ✅ |
 | P2 | **Prediction lock semantics**: plan says locked at first **legal** ball; current implementation locks on *any* ball (incl. wide/no-ball). Align `overStarted` to legal-only + update test before/within Phase F | Small fix; decide now | Phase F / D |
 | P3 | **Deployment creds** for Phase G: Render account/service, Neon Postgres URL, Groq API key, keep-awake cron | Need from user | Phase G |
 | P4 | Bonus scope: PWA/voice/push — likely skipped; confirm only if mandatory green with time | Ask user | Phase G |

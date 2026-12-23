@@ -13,8 +13,8 @@
   </header>
 
   <main>
-    <!-- Auth view -->
-    <section id="authView" class="view card" hidden>
+    <!-- Auth view (visible by default so the page never appears blank without JS) -->
+    <section id="authView" class="view card">
       <h2 id="authTitle">Sign in</h2>
       <p class="auth-switch">
         <button id="authSwitchBtn" class="link-btn" type="button">Create account instead</button>
@@ -101,6 +101,9 @@
     </section>
   </main>
 
+  <noscript>
+    <p style="padding:1rem;color:#f85149">This page needs JavaScript — please enable it (Krikbuzz Live is a client-side app).</p>
+  </noscript>
   <script src="/app.js"></script>
 </body>
 </html>
