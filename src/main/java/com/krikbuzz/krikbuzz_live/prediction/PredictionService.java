@@ -6,6 +6,7 @@ import com.krikbuzz.krikbuzz_live.match.BallRepository;
 import com.krikbuzz.krikbuzz_live.match.Match;
 import com.krikbuzz.krikbuzz_live.match.MatchRepository;
 import com.krikbuzz.krikbuzz_live.match.ScorecardService;
+import com.krikbuzz.krikbuzz_live.user.UserRepository;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,15 +18,19 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PredictionService {
 
+    static final int OVERS_PER_INNINGS = 20;
+
     private final PredictionRepository predictionRepository;
     private final BallRepository ballRepository;
     private final MatchRepository matchRepository;
+    private final UserRepository userRepository;
 
     public PredictionService(PredictionRepository predictionRepository, BallRepository ballRepository,
-                             MatchRepository matchRepository) {
+                             MatchRepository matchRepository, UserRepository userRepository) {
         this.predictionRepository = predictionRepository;
         this.ballRepository = ballRepository;
         this.matchRepository = matchRepository;
+        this.userRepository = userRepository;
     }
 
     public record PredictRequest(int innings, int over, int bucket) {
@@ -33,14 +38,17 @@ public class PredictionService {
 
     /** Creates a prediction; locked/duplicate → 409. */
     @Transactional
-    public Prediction create(Long userId, String matchId, PredictRequest request) {
+    public Prediction create(String email, String matchId, PredictRequest request) {
+        Long userId = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "invalid credentials"))
+                .getId();
         Match match = matchRepository.findById(matchId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "match not found"));
 
         if (request.bucket() < 0 || request.bucket() > 2) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "bucket must be 0, 1 or 2");
         }
-        if (request.over() < 1 || request.over() > SimulatorConstants.OVERS_PER_INNINGS) {
+        if (request.over() < 1 || request.over() > OVERS_PER_INNINGS) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "over out of range");
         }
         if (overStarted(matchId, request.innings(), request.over())) {

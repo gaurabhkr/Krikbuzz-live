@@ -16,6 +16,14 @@ public interface BallRepository extends JpaRepository<Ball, Long> {
 
     long countByMatchIdAndInningsAndWicketTrue(String matchId, int innings);
 
+    boolean existsByMatchIdAndInningsAndOver(String matchId, int innings, int over);
+
+    long countByMatchIdAndInningsAndOver(String matchId, int innings, int over);
+
+    List<Ball> findByMatchIdAndInningsAndOverOrderBySeqAsc(String matchId, int innings, int over);
+
+    long countByMatchIdAndInningsAndOverAndTypeNotIn(String matchId, int innings, int over, List<BallType> excludedTypes);
+
     /**
      * Counts legal balls (over progression uses legal deliveries only).
      */
