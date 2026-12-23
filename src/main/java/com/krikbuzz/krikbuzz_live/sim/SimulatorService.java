@@ -7,6 +7,7 @@ import com.krikbuzz.krikbuzz_live.match.BallType;
 import com.krikbuzz.krikbuzz_live.match.Match;
 import com.krikbuzz.krikbuzz_live.match.MatchRepository;
 import com.krikbuzz.krikbuzz_live.match.WicketType;
+import com.krikbuzz.krikbuzz_live.ws.LiveMatchWsHandler;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
@@ -43,11 +44,13 @@ public class SimulatorService {
 
     private final BallRepository ballRepository;
     private final MatchRepository matchRepository;
+    private final LiveMatchWsHandler hub;
     private final Random random = new Random();
 
-    public SimulatorService(BallRepository ballRepository, MatchRepository matchRepository) {
+    public SimulatorService(BallRepository ballRepository, MatchRepository matchRepository, LiveMatchWsHandler hub) {
         this.ballRepository = ballRepository;
         this.matchRepository = matchRepository;
+        this.hub = hub;
     }
 
     public enum Force {
@@ -101,7 +104,15 @@ public class SimulatorService {
         Ball ball = new Ball(MATCH_ID, seq, innings, overNumber, ballInOver,
                 outcome.type(), outcome.runsOffBat(), outcome.extras(), outcome.totalRuns(),
                 outcome.wicket(), outcome.wicketType(), batter, bowler);
-        return ballRepository.save(ball);
+        Ball saved = ballRepository.save(ball);
+
+        // Fan-out after persist; must never block or break the feed.
+        try {
+            hub.broadcast(saved);
+        } catch (RuntimeException e) {
+            // broadcast already swallows per-socket errors; this is a last-resort guard.
+        }
+        return saved;
     }
 
     private Outcome roll(Force force) {

@@ -1,0 +1,149 @@
+package com.krikbuzz.krikbuzz_live.ws;
+
+import com.krikbuzz.krikbuzz_live.match.Ball;
+import com.krikbuzz.krikbuzz_live.match.BallRepository;
+import com.krikbuzz.krikbuzz_live.match.MatchRepository;
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.json.JsonMapper;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
+
+/**
+ * Realtime fan-out + reconnect replay (plan.md §5).
+ *
+ * Connect: /ws?matchId=demo&since=<lastSeq>
+ * Algorithm: snapshot S = max seq at connect; send backlog (since, S] in order;
+ * then live pushes only for seq > S. Sessions track lastSeq; client is also
+ * idempotent by seq (drops seq <= lastSeen).
+ */
+@Component
+public class LiveMatchWsHandler extends TextWebSocketHandler {
+
+    private static final String ATTR_MATCH = "matchId";
+    private static final String ATTR_LAST_SEQ = "lastSeq";
+
+    private final BallRepository ballRepository;
+    private final MatchRepository matchRepository;
+    private final JsonMapper jsonMapper;
+    private final Map<String, Set<WebSocketSession>> sessionsByMatch = new ConcurrentHashMap<>();
+
+    public LiveMatchWsHandler(BallRepository ballRepository, MatchRepository matchRepository, JsonMapper jsonMapper) {
+        this.ballRepository = ballRepository;
+        this.matchRepository = matchRepository;
+        this.jsonMapper = jsonMapper;
+    }
+
+    @Override
+    public void afterConnectionEstablished(WebSocketSession session) throws Exception {
+        Map<String, String> query = parseQuery(session.getUri());
+        String matchId = query.getOrDefault("matchId", "demo");
+        if (!matchRepository.existsById(matchId)) {
+            session.close(CloseStatus.NOT_ACCEPTABLE.withReason("match not found"));
+            return;
+        }
+        int since = parseIntOrDefault(query.get("since"), 0);
+
+        // 1. Snapshot current max seq at connect time.
+        int snapshot = ballRepository.findTopByMatchIdOrderBySeqDesc(matchId)
+                .map(Ball::getSeq)
+                .orElse(0);
+
+        // 2. Backlog: all balls in (since, S], in order.
+        List<Ball> backlog = ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(matchId, since);
+        for (Ball ball : backlog) {
+            if (ball.getSeq() <= snapshot) {
+                send(session, ball);
+            }
+        }
+
+        // 3. Subscribe; live pushes only for seq > S.
+        session.getAttributes().put(ATTR_MATCH, matchId);
+        session.getAttributes().put(ATTR_LAST_SEQ, snapshot);
+        sessionsByMatch.computeIfAbsent(matchId, k -> ConcurrentHashMap.newKeySet()).add(session);
+    }
+
+    /** Called by the simulator after a ball is persisted. Never throws outward. */
+    public void broadcast(Ball ball) {
+        Set<WebSocketSession> sessions = sessionsByMatch.get(ball.getMatchId());
+        if (sessions == null || sessions.isEmpty()) {
+            return;
+        }
+        for (WebSocketSession session : sessions) {
+            Object lastSeq = session.getAttributes().get(ATTR_LAST_SEQ);
+            if (lastSeq instanceof Integer last && ball.getSeq() > last) {
+                try {
+                    send(session, ball);
+                    session.getAttributes().put(ATTR_LAST_SEQ, ball.getSeq());
+                } catch (Exception e) {
+                    // A slow/dead socket must never slow the feed; close on failure.
+                    try {
+                        session.close(CloseStatus.SERVER_ERROR);
+                    } catch (IOException ignored) {
+                        // ignore
+                    }
+                }
+            }
+        }
+    }
+
+    @Override
+    public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        Object matchId = session.getAttributes().get(ATTR_MATCH);
+        if (matchId instanceof String id) {
+            Set<WebSocketSession> sessions = sessionsByMatch.get(id);
+            if (sessions != null) {
+                sessions.remove(session);
+                if (sessions.isEmpty()) {
+                    sessionsByMatch.remove(id);
+                }
+            }
+        }
+    }
+
+    @Override
+    public void handleTransportError(WebSocketSession session, Throwable exception) throws Exception {
+        afterConnectionClosed(session, CloseStatus.SERVER_ERROR);
+    }
+
+    private void send(WebSocketSession session, Object payload) throws IOException {
+        session.sendMessage(new TextMessage(jsonMapper.writeValueAsString(payload)));
+    }
+
+    private static Map<String, String> parseQuery(URI uri) {
+        Map<String, String> params = new HashMap<>();
+        if (uri == null || uri.getQuery() == null) {
+            return params;
+        }
+        for (String pair : uri.getQuery().split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0) {
+                String key = URLDecoder.decode(pair.substring(0, eq), StandardCharsets.UTF_8);
+                String value = URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8);
+                params.put(key, value);
+            }
+        }
+        return params;
+    }
+
+    private static int parseIntOrDefault(String value, int fallback) {
+        if (value == null) {
+            return fallback;
+        }
+        try {
+            return Math.max(0, Integer.parseInt(value));
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+}
