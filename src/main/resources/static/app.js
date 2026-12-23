@@ -114,7 +114,8 @@ async function refreshScoreboard() {
     const sb = match.scoreboard;
     $("scoreRuns").textContent = sb.runs;
     $("scoreWickets").textContent = sb.wickets;
-    $("scoreOvers").textContent = sb.oversLabel;
+    // Overs label computed from parts (record methods aren't serialized).
+    $("scoreOvers").textContent = (sb.overNumber - 1) + "." + sb.ballInOver;
     $("scoreRR").textContent = Number(sb.runRate).toFixed(2);
     // Predictions are for upcoming overs.
     const overSelect = $("predOver");

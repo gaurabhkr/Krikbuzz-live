@@ -30,6 +30,8 @@ public class DataSeeder implements CommandLineRunner {
     public void run(String... args) {
         seedIfMissing("admin@krikbuzz.dev", "adminpass123", "Admin", Role.ADMIN);
         seedIfMissing("fan@krikbuzz.dev", "fanpass123", "Fan", Role.FAN);
+        seedIfMissing("fan2@krikbuzz.dev", "fanpass123", "Fan Two", Role.FAN);
+        seedIfMissing("fan3@krikbuzz.dev", "fanpass123", "Fan Three", Role.FAN);
         matchRepository.findById("demo").orElseGet(() -> matchRepository.save(new Match("demo")));
     }
 
