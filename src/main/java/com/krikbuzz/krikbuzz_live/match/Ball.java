@@ -9,6 +9,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import java.time.OffsetDateTime;
 
 @Entity
@@ -68,6 +69,10 @@ public class Ball {
     @Column(name = "created_at", nullable = false, updatable = false)
     @JsonProperty("createdAt")
     private OffsetDateTime createdAt;
+
+    /** Not persisted; populated at delivery time by the AI layer. */
+    @Transient
+    private String commentary;
 
     protected Ball() {
     }
@@ -149,5 +154,13 @@ public class Ball {
 
     public OffsetDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public String getCommentary() {
+        return commentary;
+    }
+
+    public void setCommentary(String commentary) {
+        this.commentary = commentary;
     }
 }

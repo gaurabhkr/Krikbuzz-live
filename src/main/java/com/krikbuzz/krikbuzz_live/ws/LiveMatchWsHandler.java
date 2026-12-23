@@ -1,5 +1,6 @@
 package com.krikbuzz.krikbuzz_live.ws;
 
+import com.krikbuzz.krikbuzz_live.ai.CommentaryService;
 import com.krikbuzz.krikbuzz_live.match.Ball;
 import com.krikbuzz.krikbuzz_live.match.BallRepository;
 import com.krikbuzz.krikbuzz_live.match.MatchRepository;
@@ -35,12 +36,15 @@ public class LiveMatchWsHandler extends TextWebSocketHandler {
 
     private final BallRepository ballRepository;
     private final MatchRepository matchRepository;
+    private final CommentaryService commentaryService;
     private final JsonMapper jsonMapper;
     private final Map<String, Set<WebSocketSession>> sessionsByMatch = new ConcurrentHashMap<>();
 
-    public LiveMatchWsHandler(BallRepository ballRepository, MatchRepository matchRepository, JsonMapper jsonMapper) {
+    public LiveMatchWsHandler(BallRepository ballRepository, MatchRepository matchRepository,
+                              CommentaryService commentaryService, JsonMapper jsonMapper) {
         this.ballRepository = ballRepository;
         this.matchRepository = matchRepository;
+        this.commentaryService = commentaryService;
         this.jsonMapper = jsonMapper;
     }
 
@@ -63,6 +67,7 @@ public class LiveMatchWsHandler extends TextWebSocketHandler {
         List<Ball> backlog = ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(matchId, since);
         for (Ball ball : backlog) {
             if (ball.getSeq() <= snapshot) {
+                ball.setCommentary(commentaryService.line(ball));
                 send(session, ball);
             }
         }
@@ -83,6 +88,7 @@ public class LiveMatchWsHandler extends TextWebSocketHandler {
             Object lastSeq = session.getAttributes().get(ATTR_LAST_SEQ);
             if (lastSeq instanceof Integer last && ball.getSeq() > last) {
                 try {
+                    ball.setCommentary(commentaryService.line(ball));
                     send(session, ball);
                     session.getAttributes().put(ATTR_LAST_SEQ, ball.getSeq());
                 } catch (Exception e) {

@@ -1,5 +1,6 @@
 package com.krikbuzz.krikbuzz_live.match;
 
+import com.krikbuzz.krikbuzz_live.ai.CommentaryService;
 import com.krikbuzz.krikbuzz_live.common.ApiException;
 import com.krikbuzz.krikbuzz_live.sim.SimulatorService;
 import java.util.List;
@@ -22,13 +23,16 @@ public class MatchController {
     private final BallRepository ballRepository;
     private final ScorecardService scorecardService;
     private final SimulatorService simulatorService;
+    private final CommentaryService commentaryService;
 
     public MatchController(MatchRepository matchRepository, BallRepository ballRepository,
-                           ScorecardService scorecardService, SimulatorService simulatorService) {
+                           ScorecardService scorecardService, SimulatorService simulatorService,
+                           CommentaryService commentaryService) {
         this.matchRepository = matchRepository;
         this.ballRepository = ballRepository;
         this.scorecardService = scorecardService;
         this.simulatorService = simulatorService;
+        this.commentaryService = commentaryService;
     }
 
     @GetMapping
@@ -49,6 +53,7 @@ public class MatchController {
                                      @RequestParam(defaultValue = "0") int since) {
         requireMatch(matchId);
         List<Ball> balls = ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(matchId, since);
+        balls.forEach(ball -> ball.setCommentary(commentaryService.line(ball)));
         Match match = requireMatch(matchId);
         return Map.of(
                 "balls", balls,

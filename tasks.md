@@ -43,19 +43,27 @@ concat (absolute method paths don't exist → `/api/me` in its own controller).
 
 **Deferred (tracked):** `liveFramesArriveInOrderAfterConnect` disabled — rapid double-broadcast sometimes drops the first frame under JDK WS client + Tomcat. Replay + single live broadcast verified by `reconnectReplaysMissedBallsThenLive`. Fix during Phase G sweep.
 
-## Phase D — Predictions & Chat (in progress, 24 Dec)
+## Phase D — Predictions & Chat ✅ DONE (rating 8/10, 24 Dec)
 
 - [x] V3 migration: predictions (unique user/match/innings/over + points) + messages
 - [x] Entities/repos: Prediction, ChatMessage
 - [x] PredictionService: bucket validation, over-start lock → 409, unique → 409, scoring 10/3, leaderboard
-- [ ] ChatService: rate limit 5/10s, regex blocklist → 422 (not persisted), persist approved
-- [ ] Controllers: POST predictions, GET leaderboard, POST chat, GET recent messages
-- [ ] Tests: lock boundary, duplicate 409, scoring, chat rate limit, block 422
-- [ ] Commit Phase D
+- [x] ChatService: rate limit 5/10s (429), regex blocklist → 422 (not persisted), persist approved
+- [x] Controllers: POST predictions, GET leaderboard, POST chat, GET messages
+- [x] Tests: 34/34 green (1 skipped = deferred WS flake)
+- [x] Commit `bfa143d` "Phase D: predictions + chat"
 
-## Next (Phases E→G)
+## Phase E — AI Layer (next, 24 Dec)
 
-- E AI layer (phrase-bank, grounded ask, usage log)
+- [ ] Phrase-bank commentary: LLM-generated library (startup) + local assembly per ball; fallback templates; never blocks feed
+- [ ] Grounded "Ask the match": intent → DB compute → LLM formats only → number verification → refusal
+- [ ] `ai_usage_log` entity + repository + logging in AI calls
+- [ ] Quota guard @80% → fallback
+- [ ] Tests: commentary line per ball, ask refuses unknown, numbers verified
+- [ ] Commit Phase E
+
+## Next (Phases F→G)
+
 - F Functional frontend (minimal wiring)
 - G Docs, deploy (Render + Neon), verify live, walkthrough
 - D Predictions & Chat
