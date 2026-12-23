@@ -64,7 +64,10 @@ public class PredictionService {
     }
 
     private boolean overStarted(String matchId, int innings, int over) {
-        return ballRepository.existsByMatchIdAndInningsAndOver(matchId, innings, over);
+        // Lock happens at the FIRST LEGAL ball of the over (plan §2) —
+        // wides/no-balls do not start the over.
+        return ballRepository.countByMatchIdAndInningsAndOverAndTypeNotIn(
+                matchId, innings, over, ScorecardService.NON_LEGAL_TYPES) > 0;
     }
 
     /**

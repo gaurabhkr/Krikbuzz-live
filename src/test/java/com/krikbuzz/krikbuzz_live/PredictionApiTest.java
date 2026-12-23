@@ -109,6 +109,22 @@ class PredictionApiTest {
     }
 
     @Test
+    void wideOnlyDoesNotLockOver() throws Exception {
+        // A wide alone does not start the over (legal-only lock).
+        int seq = ballRepository.findTopByMatchIdOrderBySeqDesc("demo")
+                .map(Ball::getSeq).orElse(0) + 1;
+        ballRepository.save(new Ball("demo", seq, 5, 1, 1, BallType.WIDE, 0, 1, 1,
+                false, null, "Batter", "Bowler"));
+
+        String token = signupAndToken("pred5@example.com");
+        mvc.perform(post("/api/matches/demo/predictions")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"innings\":5,\"over\":1,\"bucket\":0}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void invalidBucketIs400() throws Exception {
         String token = signupAndToken("pred3@example.com");
         mvc.perform(post("/api/matches/demo/predictions")
