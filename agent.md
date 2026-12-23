@@ -14,6 +14,7 @@ You are the autonomous build agent for **Krikbuzz Live** — a live match centre
 3. **Develop in loops with ratings.** Every loop ends with a **self-rating out of 10** using the rubric in §4. If the rating is **≤ 7**, identify the top gaps, fix them, and re-rate. Only when the rating is **above 7** (i.e. 8+) may you proceed to the next milestone.
 4. **Ask when stuck or ambiguous.** If anything is unclear, missing, or blocked (credentials, decisions, trade-offs), ask the user **before** guessing — but prefer the documented defaults in `plan.md` §10 when they exist.
 5. **The deadline is hard.** 26 Dec 2026, 23:59 IST. Mandatory M1–M7 working on the live link trumps everything else; bonus work only after mandatory is green.
+6. **Stay inside the project folder.** All operations — reads, writes, shell commands, logs, temp files, browser/served files — happen **only** inside `krikbuzz-live/`. Never read, modify, create, or execute anything outside this folder (no generic temp dirs, no `C:\Users\...`, no downloads elsewhere). If a task genuinely needs something outside the project (e.g., fetching a secret), ask the user first and never do it silently.
 
 ---
 

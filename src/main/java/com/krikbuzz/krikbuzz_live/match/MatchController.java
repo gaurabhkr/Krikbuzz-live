@@ -1,0 +1,89 @@
+package com.krikbuzz.krikbuzz_live.match;
+
+import com.krikbuzz.krikbuzz_live.common.ApiException;
+import com.krikbuzz.krikbuzz_live.sim.SimulatorService;
+import java.util.List;
+import java.util.Map;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/matches")
+public class MatchController {
+
+    private final MatchRepository matchRepository;
+    private final BallRepository ballRepository;
+    private final ScorecardService scorecardService;
+    private final SimulatorService simulatorService;
+
+    public MatchController(MatchRepository matchRepository, BallRepository ballRepository,
+                           ScorecardService scorecardService, SimulatorService simulatorService) {
+        this.matchRepository = matchRepository;
+        this.ballRepository = ballRepository;
+        this.scorecardService = scorecardService;
+        this.simulatorService = simulatorService;
+    }
+
+    @GetMapping
+    public List<Map<String, Object>> matches() {
+        return matchRepository.findAll().stream()
+                .map(this::matchSummary)
+                .toList();
+    }
+
+    @GetMapping("/{matchId}")
+    public Map<String, Object> match(@PathVariable String matchId) {
+        Match match = requireMatch(matchId);
+        return matchSummary(match);
+    }
+
+    @GetMapping("/{matchId}/balls")
+    public Map<String, Object> balls(@PathVariable String matchId,
+                                     @RequestParam(defaultValue = "0") int since) {
+        requireMatch(matchId);
+        List<Ball> balls = ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(matchId, since);
+        Match match = requireMatch(matchId);
+        return Map.of(
+                "balls", balls,
+                "scoreboard", scorecardService.scoreboard(matchId, match.getCurrentInnings()));
+    }
+
+    @PostMapping("/{matchId}/simulate")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Ball simulate(@PathVariable String matchId, @RequestBody(required = false) SimulateRequest request) {
+        requireMatch(matchId);
+        SimulatorService.Force force = null;
+        if (request != null && request.force() != null) {
+            try {
+                force = SimulatorService.Force.valueOf(request.force().toUpperCase());
+            } catch (IllegalArgumentException e) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "force must be wicket, six or null");
+            }
+        }
+        return simulatorService.produce(force);
+    }
+
+    public record SimulateRequest(String force) {
+    }
+
+    private Match requireMatch(String matchId) {
+        return matchRepository.findById(matchId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "match not found"));
+    }
+
+    private Map<String, Object> matchSummary(Match match) {
+        ScorecardService.Scoreboard board = scorecardService.scoreboard(match.getId(), match.getCurrentInnings());
+        return Map.of(
+                "id", match.getId(),
+                "status", match.getStatus(),
+                "currentInnings", match.getCurrentInnings(),
+                "scoreboard", board);
+    }
+}

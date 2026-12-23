@@ -1,5 +1,7 @@
 package com.krikbuzz.krikbuzz_live.config;
 
+import com.krikbuzz.krikbuzz_live.match.Match;
+import com.krikbuzz.krikbuzz_live.match.MatchRepository;
 import com.krikbuzz.krikbuzz_live.user.Role;
 import com.krikbuzz.krikbuzz_live.user.User;
 import com.krikbuzz.krikbuzz_live.user.UserRepository;
@@ -16,16 +18,19 @@ public class DataSeeder implements CommandLineRunner {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final MatchRepository matchRepository;
 
-    public DataSeeder(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    public DataSeeder(UserRepository userRepository, PasswordEncoder passwordEncoder, MatchRepository matchRepository) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.matchRepository = matchRepository;
     }
 
     @Override
     public void run(String... args) {
         seedIfMissing("admin@krikbuzz.dev", "adminpass123", "Admin", Role.ADMIN);
         seedIfMissing("fan@krikbuzz.dev", "fanpass123", "Fan", Role.FAN);
+        matchRepository.findById("demo").orElseGet(() -> matchRepository.save(new Match("demo")));
     }
 
     private void seedIfMissing(String email, String rawPassword, String name, Role role) {
