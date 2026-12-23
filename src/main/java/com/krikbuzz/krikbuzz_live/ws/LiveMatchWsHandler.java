@@ -84,11 +84,12 @@ public class LiveMatchWsHandler extends TextWebSocketHandler {
         if (sessions == null || sessions.isEmpty()) {
             return;
         }
+        // One commentary per ball — everyone must see the same line.
+        ball.setCommentary(commentaryService.line(ball));
         for (WebSocketSession session : sessions) {
             Object lastSeq = session.getAttributes().get(ATTR_LAST_SEQ);
             if (lastSeq instanceof Integer last && ball.getSeq() > last) {
                 try {
-                    ball.setCommentary(commentaryService.line(ball));
                     send(session, ball);
                     session.getAttributes().put(ATTR_LAST_SEQ, ball.getSeq());
                 } catch (Exception e) {
