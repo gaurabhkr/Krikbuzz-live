@@ -3,6 +3,7 @@ package com.krikbuzz.krikbuzz_live.chat;
 import com.krikbuzz.krikbuzz_live.common.ApiException;
 import com.krikbuzz.krikbuzz_live.match.MatchRepository;
 import com.krikbuzz.krikbuzz_live.user.UserRepository;
+import com.krikbuzz.krikbuzz_live.ws.LiveMatchWsHandler;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -33,13 +34,15 @@ public class ChatService {
     private final ChatMessageRepository messageRepository;
     private final MatchRepository matchRepository;
     private final UserRepository userRepository;
+    private final LiveMatchWsHandler hub;
     private final Map<Long, Deque<Instant>> recentByUser = new ConcurrentHashMap<>();
 
     public ChatService(ChatMessageRepository messageRepository, MatchRepository matchRepository,
-                       UserRepository userRepository) {
+                       UserRepository userRepository, LiveMatchWsHandler hub) {
         this.messageRepository = messageRepository;
         this.matchRepository = matchRepository;
         this.userRepository = userRepository;
+        this.hub = hub;
     }
 
     public record ChatRequest(String text) {
@@ -61,7 +64,14 @@ public class ChatService {
             // Moderated out: explicitly NOT persisted (plan contract).
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "message blocked");
         }
-        return messageRepository.save(new ChatMessage(userId, matchId, request.text().trim()));
+        ChatMessage saved = messageRepository.save(new ChatMessage(userId, matchId, request.text().trim()));
+        // Realtime fan-out; never blocks or breaks the request.
+        try {
+            hub.broadcastChat(saved);
+        } catch (RuntimeException ignored) {
+            // broadcast already swallows per-socket errors
+        }
+        return saved;
     }
 
     public List<ChatMessage> recent(String matchId) {

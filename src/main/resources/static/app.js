@@ -165,7 +165,14 @@ function connectWs() {
   badge.className = "connection";
   ws.onopen = () => { badge.textContent = "live"; badge.className = "connection online"; };
   ws.onmessage = (ev) => {
-    try { appendFeed(JSON.parse(ev.data)); } catch { /* ignore malformed */ }
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === "chat") {
+        appendChat(msg.message);
+      } else {
+        appendFeed(msg);
+      }
+    } catch { /* ignore malformed */ }
   };
   ws.onclose = () => { badge.textContent = "reconnecting…"; badge.className = "connection offline"; setTimeout(connectWs, 2000); };
   ws.onerror = () => ws.close();
@@ -216,6 +223,18 @@ $("askForm").addEventListener("submit", async (e) => {
 });
 
 /* ---------- chat ---------- */
+function appendChat(message) {
+  const ul = $("chat");
+  if (ul.querySelector(".empty")) ul.replaceChildren();
+  const li = document.createElement("li");
+  const meta = document.createElement("span");
+  meta.className = "chat-meta";
+  meta.textContent = "User #" + message.userId + " · " + new Date(message.createdAt).toLocaleTimeString();
+  li.append(meta, message.text);
+  ul.prepend(li);
+  while (ul.children.length > 50) ul.lastChild.remove();
+}
+
 async function refreshChat() {
   try {
     const messages = await api("/matches/" + MATCH + "/messages");

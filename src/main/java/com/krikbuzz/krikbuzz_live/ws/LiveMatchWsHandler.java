@@ -1,6 +1,7 @@
 package com.krikbuzz.krikbuzz_live.ws;
 
 import com.krikbuzz.krikbuzz_live.ai.CommentaryService;
+import com.krikbuzz.krikbuzz_live.chat.ChatMessage;
 import com.krikbuzz.krikbuzz_live.match.Ball;
 import com.krikbuzz.krikbuzz_live.match.BallRepository;
 import com.krikbuzz.krikbuzz_live.match.MatchRepository;
@@ -101,6 +102,31 @@ public class LiveMatchWsHandler extends TextWebSocketHandler {
                     }
                 }
             }
+        }
+    }
+
+    /** Fan-out a chat message to every subscriber of the match (realtime chat). */
+    public void broadcastChat(ChatMessage message) {
+        Set<WebSocketSession> sessions = sessionsByMatch.get(message.getMatchId());
+        if (sessions == null || sessions.isEmpty()) {
+            return;
+        }
+        try {
+            String payload = jsonMapper.writeValueAsString(Map.of("type", "chat", "message", message));
+            TextMessage frame = new TextMessage(payload);
+            for (WebSocketSession session : sessions) {
+                try {
+                    session.sendMessage(frame);
+                } catch (Exception e) {
+                    try {
+                        session.close(CloseStatus.SERVER_ERROR);
+                    } catch (IOException ignored) {
+                        // ignore
+                    }
+                }
+            }
+        } catch (Exception e) {
+            // never breaks the message pipeline
         }
     }
 

@@ -130,6 +130,40 @@ class WsRealtimeTest {
     }
 
     @Test
+    void chatMessagesAreBroadcastToSubscribers() throws Exception {
+        int base = maxSeq();
+        Connection connection = connect(base);
+        try {
+            // Post a chat message as the seeded fan (auth via /me? no: REST).
+            String loginBody = "{\"email\":\"fan@krikbuzz.dev\",\"password\":\"fanpass123\"}";
+            HttpClient client2 = HttpClient.newHttpClient();
+            var loginReq = java.net.http.HttpRequest.newBuilder()
+                    .uri(URI.create("http://localhost:" + port + "/api/auth/login"))
+                    .header("Content-Type", "application/json")
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(loginBody))
+                    .build();
+            var loginRes = client2.send(loginReq, java.net.http.HttpResponse.BodyHandlers.ofString());
+            String token = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(loginRes.body()).get("token").asText();
+
+            String chatBody = "{\"text\":\"hello realtime\"}";
+            var chatReq = java.net.http.HttpRequest.newBuilder()
+                    .uri(URI.create("http://localhost:" + port + "/api/matches/demo/chat"))
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer " + token)
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(chatBody))
+                    .build();
+            var chatRes = client2.send(chatReq, java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertThat(chatRes.statusCode()).isEqualTo(200);
+
+            String frame = nextFrame(connection.listener(), 5000);
+            assertThat(frame).contains("\"type\":\"chat\"", "\"text\":\"hello realtime\"");
+        } finally {
+            connection.socket().abort();
+        }
+    }
+
+    @Test
     void reconnectReplaysMissedBallsThenLive() throws Exception {
         int base = maxSeq();
 
