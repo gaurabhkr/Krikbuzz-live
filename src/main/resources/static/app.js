@@ -105,8 +105,24 @@ async function initApp() {
   } catch { /* keep cached */ }
   renderAuthArea();
   loadOverSelect();
-  await Promise.all([refreshScoreboard(), refreshLeaderboard(), refreshChat()]);
+  // Catch-up first (REST), then connect WS for live frames only.
+  await Promise.all([refreshScoreboard(), refreshLeaderboard(), refreshChat(), backfillFeed()]);
   connectWs();
+}
+
+/**
+ * Replay every ball since the last seen seq before WS connects (plan.md M3:
+ * "reconnecting client sends last seq and gets every missed ball, in order,
+ * before live ones"). Rendering is the same as WS delivery; we only skip the
+ * per-ball scoreboard refresh, which the single refreshScoreboard() above covers.
+ */
+async function backfillFeed() {
+  try {
+    const data = await api("/matches/" + MATCH + "/balls?since=" + state.lastSeq);
+    for (const ball of data.balls || []) {
+      appendFeed(ball, { skipRefresh: true });
+    }
+  } catch { /* WS will still replay; never block boot */ }
 }
 
 async function refreshScoreboard() {
@@ -134,7 +150,7 @@ async function refreshScoreboard() {
   }
 }
 
-function appendFeed(ball) {
+function appendFeed(ball, opts = {}) {
   const feed = $("feed");
   if (feed.querySelector(".empty")) feed.replaceChildren();
   const li = document.createElement("li");
@@ -151,7 +167,7 @@ function appendFeed(ball) {
     state.lastSeq = ball.seq;
     localStorage.setItem(LS_SEQ, String(state.lastSeq));
   }
-  refreshScoreboard();
+  if (!opts.skipRefresh) refreshScoreboard();
 }
 
 /* ---------- WebSocket ---------- */

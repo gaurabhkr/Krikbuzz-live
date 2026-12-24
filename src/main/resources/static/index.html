@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Krikbuzz Live</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23f2b623'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%230b0f14'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23f2b623'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%230a0d11'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -15,8 +15,8 @@
 
   <main>
     <!-- Auth view (visible by default so the page never appears blank without JS) -->
-    <section id="authView" class="view card">
-      <h2 id="authTitle">Sign in</h2>
+    <section id="authView" class="view section" style="max-width:420px;margin:2rem auto">
+      <div class="section-head"><h2 id="authTitle">Sign in</h2></div>
       <p class="auth-switch">
         <button id="authSwitchBtn" class="link-btn" type="button">Create account instead</button>
       </p>
@@ -34,27 +34,27 @@
 
     <!-- App view -->
     <section id="appView" class="view" hidden>
-      <div class="scorecard card">
+      <div class="scorecard section">
         <div class="score-line">
           <span id="scoreRuns" class="score">–</span>
-          <span class="score-sub">runs · <span id="scoreWickets">–</span> wkts</span>
+          <span class="score-sub">/<span id="scoreWickets">–</span></span>
         </div>
         <div class="score-meta">
-          <span id="scoreOvers">–</span> overs
-          · RR <span id="scoreRR">–</span>
+          <span class="live-dot" aria-hidden="true"></span>
+          <span id="scoreOvers">–</span> overs · RR <span id="scoreRR">–</span>
         </div>
       </div>
 
       <div class="grid">
-        <section class="card">
-          <h2>Live feed</h2>
+        <section class="section" aria-labelledby="feedTitle">
+          <div class="section-head"><h2 id="feedTitle">Live feed</h2></div>
           <ul id="feed" class="feed" aria-live="polite">
             <li class="empty">Waiting for the first ball…</li>
           </ul>
         </section>
 
-        <section class="card">
-          <h2>Predict the next over</h2>
+        <section class="section" aria-labelledby="predTitle">
+          <div class="section-head"><h2 id="predTitle">Predict the next over</h2></div>
           <form id="predictionForm">
             <label for="predOver">Over number</label>
             <select id="predOver" name="over"></select>
@@ -67,14 +67,15 @@
             <p id="predictionMessage" class="message" role="status" hidden></p>
             <button type="submit" class="primary">Predict</button>
           </form>
-          <h2>Leaderboard</h2>
+
+          <div class="section-head" style="margin-top:2rem"><h2>Leaderboard</h2></div>
           <ol id="leaderboard" class="leaderboard">
             <li class="empty">No predictions yet.</li>
           </ol>
         </section>
 
-        <section class="card">
-          <h2>Ask the match</h2>
+        <section class="section" aria-labelledby="askTitle">
+          <div class="section-head"><h2 id="askTitle">Ask the match</h2></div>
           <form id="askForm">
             <label for="askInput" class="sr-only">Ask a question about the match</label>
             <input id="askInput" type="text" placeholder="e.g. What is the score?" required>
@@ -83,8 +84,8 @@
           </form>
         </section>
 
-        <section class="card">
-          <h2>Fan chat</h2>
+        <section class="section" aria-labelledby="chatTitle">
+          <div class="section-head"><h2 id="chatTitle">Fan chat</h2></div>
           <ul id="chat" class="chat" aria-live="polite">
             <li class="empty">No messages yet.</li>
           </ul>
@@ -103,8 +104,10 @@
   </main>
 
   <noscript>
-    <p style="padding:1rem;color:#f85149">This page needs JavaScript — please enable it (Krikbuzz Live is a client-side app).</p>
+    <p style="padding:1rem;color:#ee6a6a">This page needs JavaScript — please enable it (Krikbuzz Live is a client-side app).</p>
   </noscript>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script src="/motion.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
