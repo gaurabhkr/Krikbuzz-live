@@ -124,7 +124,19 @@ main { max-width: var(--maxw); margin: 0 auto; padding: var(--space-3) 1.5rem; }
   padding: 0;
   max-height: 24rem;
   overflow-y: auto;
+  /* Classic, always-visible scrollbar instead of the slim overlay auto-hide one. */
+  scrollbar-width: auto;
+  scrollbar-color: var(--rule-strong) var(--surface);
 }
+.feed::-webkit-scrollbar, .chat::-webkit-scrollbar { width: 14px; height: 14px; }
+.feed::-webkit-scrollbar-track, .chat::-webkit-scrollbar-track { background: var(--surface); border-left: 1px solid var(--rule); }
+.feed::-webkit-scrollbar-thumb, .chat::-webkit-scrollbar-thumb {
+  background: var(--rule-strong);
+  border-radius: 7px;
+  border: 3px solid var(--surface);
+  min-height: 28px;
+}
+.feed::-webkit-scrollbar-thumb:hover, .chat::-webkit-scrollbar-thumb:hover { background: #46535f; }
 .feed li, .chat li {
   padding: 0.7rem 0.25rem;
   border-bottom: 1px solid var(--rule);
