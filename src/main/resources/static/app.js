@@ -150,6 +150,14 @@ async function refreshScoreboard() {
   }
 }
 
+function ballClass(ball) {
+  if (ball.wicket) return "wicket";
+  if (ball.totalRuns === 6) return "six";
+  if (ball.totalRuns === 4) return "four";
+  if (ball.type === "WIDE" || ball.type === "NO_BALL") return "extra";
+  return "";
+}
+
 function appendFeed(ball, opts = {}) {
   const feed = $("feed");
   if (feed.querySelector(".empty")) feed.replaceChildren();
@@ -160,6 +168,7 @@ function appendFeed(ball, opts = {}) {
   const text = document.createElement("span");
   const wicket = ball.wicket ? " · WICKET" : "";
   text.textContent = (ball.commentary || "") + wicket;
+  li.classList.add(ballClass(ball));
   li.append(seq, text);
   feed.insertBefore(li, feed.firstChild);
   while (feed.children.length > 50) feed.lastChild.remove();

@@ -1,33 +1,38 @@
 # DESIGN — Krikbuzz Live UI Handoff
 
-Revision: **2 — minimal** (24 Dec 2026, post-Phase-F UI pass).
+Revision: **4 — code + AI, Filllo-lean** (24 Dec 2026, card pass).
 
 ## Direction
 
-- **Concept:** "Reduce to the match." The score is the hero; everything else recedes to type, whitespace, and hairline rules.
-- **Mood:** dark, calm, live-sports broadcast — not a dashboard, not a marketing page.
-- **Anti-patterns this system forbids:** gradients, drop shadows, card-on-card, emoji icons, pill badges, glow, decorative borders, centered three-column feature blocks, purple/blue SaaS gradients.
+- **Concept:** "Reduce to the match" — now on surfaced, rounded cards (Filllo-inspired) over a neutral code-editor dark base. The score is the hero, the feed color-codes each ball at a glance.
+- **Mood:** live-sports broadcast meets a developer console: dark, calm, precise, but friendlier — rounded cards, soft elevation, one accent signal plus semantic ball colors.
+- **Anti-patterns this system forbids:** hard gradients on cards, glow, emoji icons, decorative borders, centered three-column feature blocks, purple/blue SaaS gradients. One restrained radial wash on the hero card is the only gradient allowed.
 
 ## Tokens (see `styles.css` `:root`)
 
 | Token | Value | Use |
 |---|---|---|
-| `--bg` | `#0a0d11` | page canvas |
-| `--surface` | `#10141a` | inputs, answer block, badge |
-| `--rule` | `#1e252d` | hairline dividers |
-| `--rule-strong` | `#2a333d` | control borders |
-| `--text` | `#eef2f6` | primary text |
-| `--muted` | `#93a1af` | labels, meta |
-| `--accent` | `#f2b623` | **reserved**: score digits, live dot, primary button, focus ring |
-| `--good` / `--bad` | `#46c47a` / `#ee6a6a` | success / error only |
-| `--font` | system stack | body + UI |
-| `--numeric` | mono stack | all numbers (score, overs, RR, seq, points) — tabular-nums |
+| `--bg` | `#0c0f13` | page canvas (neutral, no blue cast) |
+| `--surface` | `#141920` | inputs, answer block, badge |
+| `--rule` | `#1f252d` | hairline dividers |
+| `--rule-strong` | `#2e3740` | control borders |
+| `--text` | `#e6edf3` | primary text |
+| `--muted` | `#8b949e` | labels, meta |
+| `--accent` | `#5aa2ff` | **reserved**: score digits, live dot, primary button, focus ring |
+| `--good` / `--bad` | `#46c47a` / `#f08888` | success / error only |
+| `--aqua` | `#36d6c3` | boundary fours in the feed |
+| `--gold` | `#ffc23d` | sixes in the feed |
+| `--red` | `#ff4a3d` | wickets in the feed |
+| `--radius` / `--radius-lg` | `10px` / `18px` | controls / cards |
+| `--shadow` | `0 12px 32px rgba(0,0,0,.35)` | card elevation |
+| `--font` | Inter (+ system fallback) | body + UI |
+| `--numeric` | JetBrains Mono (+ mono fallback) | all numbers (score, overs, RR, seq, points) — tabular-nums |
 
 ## Hierarchy
 
-1. **Score** — 4.5rem, mono, tabular. The only element allowed to dominate.
-2. **Section titles** — 0.8rem uppercase, letter-spaced, muted. Labels, never decoration.
-3. **Body/feed** — 0.95rem, one weight, hairline separators.
+1. **Score** — 4.5rem, mono, tabular, on a hero card with a subtle accent wash. The only element allowed to dominate.
+2. **Section titles** — 0.85rem, 500, sentence case, untracked, muted. Labels, never decoration.
+3. **Body/feed** — 0.95rem, one weight, hairline separators inside their card; ball outcome color-codes the `ball-seq` marker (dot muted · four aqua · six gold · wicket red · extra accent).
 
 ## Layout
 
@@ -62,5 +67,5 @@ Rules: never animate `width/height/top/left`; transform/opacity only; clearProps
 
 - `src/main/resources/static/styles.css` — tokens + layout (the only styling file)
 - `src/main/resources/static/motion.js` — GSAP layer (no logic)
-- `src/main/resources/static/index.html` — semantic structure (IDs are the API for `app.js`; do not rename them)
+- `src/main/resources/static/index.html` — semantic structure (IDs are the API for `app.js`; do not rename them); loads Inter + JetBrains Mono
 - `src/main/resources/static/app.js` — behavior only; never style or animate here

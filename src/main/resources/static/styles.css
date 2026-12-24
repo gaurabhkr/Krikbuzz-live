@@ -1,26 +1,32 @@
-/* Krikbuzz Live — minimal design system.
-   Concept: reduce to the match. Flat surfaces, hairline rules, tabular
-   numerals, one gold signal. Motion lives in motion.js (GSAP, reduced-motion aware). */
+/* Krikbuzz Live — minimal design system (rev 3 "code + AI").
+   Concept: reduce to the match. Neutral code-editor dark, monochrome
+   surfaces, hairline rules, monospaced tabular numerals, one calm cyan signal.
+   Motion lives in motion.js (GSAP, reduced-motion aware). */
 
 :root {
-  --bg: #0a0d11;
-  --surface: #10141a;
-  --rule: #1e252d;
-  --rule-strong: #2a333d;
-  --text: #eef2f6;
-  --muted: #93a1af;
-  --accent: #f2b623;
-  --accent-strong: #ffc93d;
-  --accent-ink: #141006;
+  --bg: #0c0f13;
+  --surface: #141920;
+  --rule: #1f252d;
+  --rule-strong: #2e3740;
+  --text: #e6edf3;
+  --muted: #8b949e;
+  --accent: #5aa2ff;
+  --accent-strong: #79b4ff;
+  --accent-ink: #040a12;
   --good: #46c47a;
-  --bad: #ee6a6a;
-  --focus: #f2b623;
+  --bad: #f08888;
+  --focus: #5aa2ff;
+  --aqua: #36d6c3;
+  --gold: #ffc23d;
+  --red: #ff4a3d;
   --radius: 10px;
+  --radius-lg: 18px;
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
   --space-1: 0.5rem;
   --space-2: 1rem;
   --space-3: 1.75rem;
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --numeric: "SF Mono", ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --numeric: "JetBrains Mono", "SF Mono", ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
   --maxw: 1040px;
 }
 
@@ -68,8 +74,15 @@ body { padding-bottom: 5rem; }
 /* ---------- layout ---------- */
 main { max-width: var(--maxw); margin: 0 auto; padding: var(--space-3) 1.5rem; }
 
-.section { padding: var(--space-3) 0; border-bottom: 1px solid var(--rule); }
-.section:last-child { border-bottom: 0; }
+.section {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3);
+  margin-bottom: var(--space-2);
+  box-shadow: var(--shadow);
+}
+.section:last-child { margin-bottom: 0; }
 
 .section-head {
   display: flex;
@@ -79,16 +92,29 @@ main { max-width: var(--maxw); margin: 0 auto; padding: var(--space-3) 1.5rem; }
   margin-bottom: var(--space-2);
 }
 .section-head h2 {
-  font-size: 0.8rem;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 0.85rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--muted);
   margin: 0;
 }
 
 /* ---------- scorecard (the hero) ---------- */
-.scorecard { text-align: center; padding: var(--space-3) 0 var(--space-3); }
+.scorecard {
+  position: relative;
+  overflow: hidden;
+  text-align: center;
+  padding: calc(var(--space-3) * 1.35) var(--space-3);
+}
+.scorecard::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 62%);
+  pointer-events: none;
+}
+.scorecard > * { position: relative; z-index: 1; }
 .score-line { display: flex; align-items: baseline; justify-content: center; gap: 0.9rem; }
 .score {
   font-size: 4.5rem;
@@ -112,9 +138,9 @@ main { max-width: var(--maxw); margin: 0 auto; padding: var(--space-3) 1.5rem; }
 }
 
 /* ---------- grid ---------- */
-.grid { display: grid; grid-template-columns: 1fr; gap: 0 var(--space-3); }
+.grid { display: grid; grid-template-columns: 1fr; gap: var(--space-2) var(--space-3); }
 @media (min-width: 860px) {
-  .grid { grid-template-columns: 1fr 1fr; column-gap: 3rem; }
+  .grid { grid-template-columns: 1fr 1fr; column-gap: 1.5rem; }
 }
 
 /* ---------- feed / chat list ---------- */
@@ -143,7 +169,11 @@ main { max-width: var(--maxw); margin: 0 auto; padding: var(--space-3) 1.5rem; }
   font-size: 0.95rem;
 }
 .feed li:last-child, .chat li:last-child { border-bottom: 0; }
-.feed .ball-seq { color: var(--accent); margin-right: 0.6rem; font-size: 0.8rem; font-family: var(--numeric); }
+.feed .ball-seq { color: var(--muted); margin-right: 0.6rem; font-size: 0.8rem; font-family: var(--numeric); }
+.feed li.four .ball-seq { color: var(--aqua); font-weight: 650; }
+.feed li.six .ball-seq { color: var(--gold); font-weight: 650; }
+.feed li.wicket .ball-seq { color: var(--red); font-weight: 650; }
+.feed li.extra .ball-seq { color: var(--accent); }
 .chat .chat-meta { color: var(--muted); display: block; font-size: 0.76rem; margin-bottom: 0.15rem; font-family: var(--numeric); }
 .empty { color: var(--muted); font-style: italic; font-size: 0.9rem; }
 
