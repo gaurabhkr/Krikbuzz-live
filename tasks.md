@@ -71,22 +71,34 @@ concat (absolute method paths don't exist → `/api/me` in its own controller).
 - [x] Security: static paths permitted; verified smoke `html 200 · css 200 · js 200 · matches 200 · health ok`
 - [x] Commit `f0820ac`
 
-## Phase G — Docs + Deploy (next)
+## Phase G — Docs + Deploy 🟡 IN PROGRESS (updated 2026-12-26)
 
 - [ ] **REMINDER (after ALL code changes are finished): create a fresh Neon database and update Render's `DB_URL`, `DB_USER`, `DB_PASSWORD` to point at it, then redeploy/restart — so the live DB starts clean (fixed feed + replay cap, no old broken-state rows).**
 - [ ] README.md + ARCHITECTURE.md final; SECURITY.md posture
+  - [x] README.md written (overview, API, WS protocol, deployment, security; Phase G status line still says "in progress")
   - [x] ARCHITECTURE.md updated 2026-12-26 (vanilla SPA, H2/Neon, replay cap, AI fallback, deployment/env section)
-- [ ] Deploy: Render Web Service + Neon Postgres + keep-awake ping (needs creds)
-- [ ] Full contract suite vs live URL from incognito; no-secrets history check
+  - [ ] README.md: add live URL `https://krikbuzz-live-kvyl.onrender.com` (currently only in GitHub repo Homepage)
+  - [ ] SECURITY.md posture re-check (JWT secret rotated in Render, old creds no longer valid, `.env` removed)
+- [x] Deploy: Render Web Service + Neon Postgres — live at `https://krikbuzz-live-kvyl.onrender.com`; `Dockerfile` + `.dockerignore` committed `84add2b`; auto-deploy on push to `main` (~4 min)
+- [x] Keep-awake / health: `/api/health` OK on live (keep-awake ping still to be scheduled/confirmed)
+- [x] Replay cap live (`REPLAY_MAX_BALLS`, default 300): `GET /api/matches/demo/balls?since=0` returns the latest 300 balls (committed `a931378`)
+- [x] Live serving fixed bundle: `app.js` contains `outcomeCls` (BUG-008 fix deployed, verified `8d3b048` + probe after ~240s)
+- [x] Local full suite green after bug fixes: 49 run, 0 failures, 0 errors, 1 skipped (deferred WS flake)
+- [ ] No-secrets history check (verify no PAT / Neon string / JWT secret ever committed)
+- [ ] Incognito / live-URL smoke: full contract pass + browser check (feed numbers consecutive, WS badge live, scoreboard updating) — see `agent.md` §8 rule 6
 - [ ] Walkthrough rehearsal; UI polish loop with hallmark after mandatory green
-- D Predictions & Chat
-- E AI layer (phrase-bank, grounded ask, usage log)
-- F Functional frontend (minimal wiring)
-- G Docs, deploy (Render + Neon), verify live, walkthrough
+
+### Done since Phase F (2026-12-26 log)
+
+- [x] Replay catch-up cap for REST + WS (`app.replay.max-balls` / `REPLAY_MAX_BALLS`, default 300) — commit `a931378`; tests `ReplayCapApiTest`, `ReplayCapWsTest`
+- [x] `Dockerfile` + `.dockerignore` for Render (JDK 21 build, JRE 21 runtime, 320m heap) — commit `84add2b`; jar smoke-tested locally with container JVM flags
+- [x] BUG-008 fixed in `app.js` (ordinary/dot balls dropped by `classList.add("")`), headless-browser verified (feed consecutive, DOM descending), committed `8d3b048`; live bundle confirmed fixed
+- [x] `agent.md` §8 "Mistakes — Do Not Repeat" + VERIFY / DoD browser-verification rules — commit `0e627d9`
+- [x] `ARCHITECTURE.md` synced with shipped code — commit `ec6b708` (local commit, push pending fresh PAT)
 
 ## Known bugs / notes
 
-- H2 in dev; Neon/Postgres later via `DB_URL` env (no code change needed).
+- H2 in dev; Neon/Postgres in prod via `DB_URL`/`DB_USER`/`DB_PASSWORD` env (no code change needed).
 - Generated default-security-password WARN at boot (UserDetailsServiceAutoConfiguration) — cosmetically noisy; revisit if time allows.
 - H2 2.5 newer than Flyway-verified 2.3 — warning only, harmless for dev.
 
@@ -95,7 +107,7 @@ concat (absolute method paths don't exist → `/api/me` in its own controller).
 # Bugs
 
 Single source of truth for confirmed/suspected bugs (added 2026-12-24 by bug-analysis pass).
-Fix scope approved 2026-12-26; all bugs fixed, backend regression suite green (45 run / 0 fail / 1 skipped).
+Fix scope approved 2026-12-26; all bugs fixed (BUG-001…BUG-008), backend regression suite green (49 run / 0 fail / 1 skipped after BUG-008).
 
 ### Summary
 
@@ -108,6 +120,7 @@ Fix scope approved 2026-12-26; all bugs fixed, backend regression suite green (4
 | BUG-005 | "Ask" intent classifier misroutes last-over questions containing "run/score/wicket"; wrong "last over" at start of innings | Low | Medium | Verified | `src/main/java/com/krikbuzz/krikbuzz_live/ai/AskService.java` | Check "last over" before scoreboard keywords; refuse when `overNumber <= 1` |
 | BUG-006 | Frontend reconnect timer survives sign-out; stale cached user after 401 leaves app in broken logged-in state | Low | Medium | Fixed | `src/main/resources/static/app.js` | `clearSession()` clears reconnect timer/socket; 401 from `/me` returns to login; reconnect only with token |
 | BUG-007 | Frontend leaderboard/chat refresh failures are silently swallowed (no error state) | Low | Medium | Fixed | `src/main/resources/static/app.js` | Show `role="alert"` errors (`#leaderboardError`, `#chatError`) and clear them on success |
+| BUG-008 | Feed drops every ordinary (dot) ball — `classList.add("")` throws before insert; numbers appear to skip | High | High | Fixed (browser-verified; live bundle confirmed) | `src/main/resources/static/app.js` (`appendFeed`) | Only add outcome class when non-empty (`const outcomeCls = ballClass(ball); if (outcomeCls) …`) |
 
 ### Status Values
 
@@ -231,6 +244,8 @@ Fix scope approved 2026-12-26; all bugs fixed, backend regression suite green (4
 
 Full M1–M7 / goals / UI verification report is in the conversation (Phase 2 compliance review). TL;DR: all 7 mandatory features are implemented and the backend contract suite is green (45 run / 0 fail / 1 skipped after the 2026-12-26 bug-fix pass); BUG-001…BUG-007 are fixed (frontend ones pending a manual browser check). The **critical gap is a live deployment (Phase G)** — no `README.md`, no load script, no keep-awake ping yet, so the "works on the live link" acceptance is unmet.
 
+> **Update 2026-12-26 (later):** the gap above is closed — the app is live at `https://krikbuzz-live-kvyl.onrender.com` (Render + Neon, Docker deploy), `README.md` + `ARCHITECTURE.md` exist, replay catch-up is capped (`REPLAY_MAX_BALLS`, default 300), and BUG-008 (feed dropping ordinary balls) is fixed and deployed. Suite: 49 run / 0 fail / 1 skipped. Remaining Phase G items: fresh Neon DB + Render env swap after code freeze, no-secrets history check, incognito live smoke, walkthrough rehearsal.
+
 #### BUG-008 - Feed drops every ordinary (dot) ball; numbers appear to skip
 - **Severity:** High (core live feed shows only boundaries/wickets/extras)
 - **Confidence:** High (reproduced in a headless browser against the local server)
@@ -249,7 +264,7 @@ Full M1–M7 / goals / UI verification report is in the conversation (Phase 2 co
 
 - Seeded credentials `admin@krikbuzz.dev/adminpass123` and the dev JWT secret are in code; must be overridden via env in prod (already planned in `SECURITY.md`).
 - `CommentaryService.enrichWithLlm` is dead code; ADR-0002's startup LLM phrase-bank generation isn't wired (template bank only). Not a functional defect.
-- `GET /api/matches/{id}/balls` loads + annotates the entire backlog (unbounded growth on a forever-running match).
+- ~~`GET /api/matches/{id}/balls` loads + annotates the entire backlog (unbounded growth on a forever-running match).~~ **Fixed 2026-12-26 (`a931378`):** REST + WS catch-up are capped to the latest `app.replay.max-balls` (default 300, env `REPLAY_MAX_BALLS`); old balls remain in DB for the scorecard and Ask.
 - Mixed Jackson imports (`com.fasterxml.jackson` on entities vs `tools.jackson` services) — property names currently coincide, so no impact; worth unifying.
 - Known deferred test `liveFramesArriveInOrderAfterConnect` (WsRealtimeTest) remains disabled — harness flake under JDK WS client, not a product bug.
 - Chat rate-limiter is in-memory (single-instance OK).
