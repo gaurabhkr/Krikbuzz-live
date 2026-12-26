@@ -59,7 +59,7 @@ Run this loop for every milestone:
 1. READ  — read `plan.md` (§3, §5, §7) + `tasks.md` (current state / next step) + `spec.md` and `ARCHITECTURE.md` for the slice; identify the next incomplete milestone (Phase A→G).
 2. PLAN  — state the slice you'll build this loop, its exit criteria, and which skills you'll use.
 3. BUILD  — implement the smallest complete slice (backend system first; UI minimal-viable later).
-4. VERIFY — compile, run tests, hit endpoints/WS locally. If deployed: verify against the live link.
+4. VERIFY — compile, run tests, hit endpoints/WS locally. **Any frontend/static change is verified in a real browser (headless/Playwright) with assertions on the rendered DOM — server-side checks alone are NOT UI verification.** If deployed: verify against the live link, including a browser smoke (see §8).
 5. RATE  — self-rate out of 10 using §4. Write the rating + evidence in your response.
 6. IMPROVE — if rating ≤ 7: list the top 3 gaps, fix the highest-impact one(s), re-run VERIFY → RATE.
 7. PROCEED — rating > 7 → commit meaningfully, report, go to next milestone.
@@ -77,6 +77,7 @@ A milestone is done when **all** apply:
 
 - [ ] Compiles clean on `mvnw.cmd` (Java 21, Spring Boot 4.2.x)
 - [ ] Automated tests pass for that slice (unit + contract where applicable)
+- [ ] Frontend/static changes verified in a real browser (DOM assertions, no silent JS errors) — see §8
 - [ ] Behavior matches the exact contract in `plan.md` §5 (API table, error contract `{"error":"message"}`, 400/401/403/404/409/422)
 - [ ] No secrets in code or git history (`.env` ignored; `.env.example` committed)
 - [ ] Realtime fan-out < 1s; replay correct `(since, S]` ordering; idempotent client
@@ -153,3 +154,18 @@ A fast reference; authoritative detail lives in `plan.md` §5 and `ARCHITECTURE.
 - Keep updates concise; no fluff; use clear file paths.
 - When you ask: give recommended defaults (prefer `plan.md` §10) so the user can answer in one word.
 - Surface risks early (cold start, rate limits, deadline slip) with mitigations, not just problems.
+
+---
+
+## 8. Mistakes — Do Not Repeat (logged 2026-12-26, after BUG-008)
+
+Context: the live feed silently dropped every ordinary (dot) ball — `classList.add("")` threw before the row was inserted, and two silent `catch` blocks hid it. API, DB and WebSocket were all green, yet the browser DOM was wrong.
+
+| # | What I got wrong | Rule from now on |
+|---|---|---|
+| 1 | Declared the feed "working correctly" from REST/WS/DB checks and blamed the user's skipped numbers on timing. | **Reproduce the user's exact view first** (real browser / DOM). Compare DB → WS frames → DOM layer by layer before concluding anything. Never explain away a reported symptom. |
+| 2 | Trusted the Maven suite for a UI change; no check ever looked at rendered DOM. | Frontend/JS changes get a **headless-browser check** (Playwright) against the running app asserting on **DOM output**; "backend tests pass" is not verification of UI. |
+| 3 | Silent `catch {}` / `catch { /* ignore */ }` swallowed a real exception. | Never swallow errors without `console.error(err)`; user-visible failures must surface in the UI (cf. BUG-007). |
+| 4 | Passed a possibly-empty string to `classList.add(...)`, which throws `SyntaxError`. | Guard DOM APIs that reject empty input (`const c = ballClass(ball); if (c) li.classList.add(c);`). |
+| 5 | Ran `mvnw package` while the running local server still held `target/*.jar` (Windows lock) → repackage failed. | Stop the server **before** packaging; rebuild and restart afterwards. |
+| 6 | Treated a green backend as release-ready without a final browser pass on the deployed URL. | Before any "live/working" claim, run a browser smoke on the **deployed URL**: feed numbers consecutive, WS badge live, scoreboard updating. |

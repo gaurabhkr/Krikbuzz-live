@@ -240,7 +240,8 @@ Full M1–M7 / goals / UI verification report is in the conversation (Phase 2 co
 - **Actual:** Only 4s, 6s, wickets, wides/no-balls were rendered; plain balls vanished, so shown numbers skipped (e.g. 44 -> 47 -> 49). REST backfill also aborted at its first dot ball, so first load showed only a handful of rows.
 - **Impact:** High - appeared as missing/skipped balls in the product's primary view; server, DB and WS were always correct (verified 75/75 WS frames, 0 gaps).
 - **Proposed Fix:** Only add the class when non-empty (`const cls = ballClass(ball); if (cls) li.classList.add(cls);`).
-- **Verification:** `node --check app.js` passes; headless browser run against the local server after the fix shows consecutive ball numbers in the feed (see commit message). Full Maven suite green.
+- **Verification:** `node --check app.js` passes; headless browser run against the local server after the fix shows consecutive ball numbers in the feed (see commit message). Full Maven suite green. Live site confirmed serving the fixed bundle (`app.js` contains `outcomeCls`).
+- **Lesson:** root cause was masked by silent `catch` blocks and by verifying only the backend. Rules added in `agent.md` §8 ("Mistakes — Do Not Repeat").
 
 ### Risks / Improvements (not bugs)
 
