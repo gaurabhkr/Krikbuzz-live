@@ -79,7 +79,6 @@ class ChartServiceTest {
         assertThat(charts.target()).isNull();
         assertThat(charts.requiredRunRate()).isNull();
         assertThat(charts.batters()).isEmpty();
-        assertThat(charts.bowlers()).isEmpty();
     }
 
     private Ball namedBall(int seq, int over, int ballInOver, BallType type, int runsOffBat, int extras,
@@ -89,7 +88,7 @@ class ChartServiceTest {
     }
 
     @Test
-    void chartsBreakdownByBatterBowlerAndRunRatesForAChase() {
+    void chartsBreakdownByBatterAndRunRatesForAChase() {
         when(ballRepository.findByMatchIdAndInningsOrderBySeqAsc("demo", 2)).thenReturn(List.of(
                 namedBall(1, 1, 1, BallType.LEGAL, 4, 0, false, null, "A", "X"),          // A four
                 namedBall(2, 1, 2, BallType.LEGAL, 0, 0, false, null, "A", "X"),          // A dot
@@ -142,26 +141,6 @@ class ChartServiceTest {
         assertThat(c.twos()).isEqualTo(1);
         assertThat(c.strikeRate()).isEqualTo(100.0);
 
-        // Bowlers: X has the wicket; Y's run-out is not credited.
-        assertThat(charts.bowlers()).extracting(ChartService.BowlerSplit::bowler).containsExactly("X", "Y");
-        ChartService.BowlerSplit x = charts.bowlers().get(0);
-        assertThat(x.legalBalls()).isEqualTo(4);
-        assertThat(x.runsConceded()).isEqualTo(11);   // 4 + 0 + 1(wide) + 6 + 0
-        assertThat(x.wickets()).isEqualTo(1);
-        assertThat(x.economy()).isEqualTo(16.5);      // 11 * 6 / 4
-        assertThat(x.byOver()).hasSize(1);
-        assertThat(x.byOver().get(0).over()).isEqualTo(1);
-        assertThat(x.byOver().get(0).balls()).isEqualTo(4);
-        assertThat(x.byOver().get(0).runs()).isEqualTo(11);
-        assertThat(x.byOver().get(0).wickets()).isEqualTo(1);
-
-        ChartService.BowlerSplit y = charts.bowlers().get(1);
-        assertThat(y.legalBalls()).isEqualTo(2);
-        assertThat(y.runsConceded()).isEqualTo(4);    // 1 + 3(no-ball 2+1) + 0
-        assertThat(y.wickets()).isZero();
-        assertThat(y.economy()).isEqualTo(12.0);      // 4 * 6 / 2
-        assertThat(y.byOver()).hasSize(1);
-        assertThat(y.byOver().get(0).over()).isEqualTo(2);
     }
 
     @Test

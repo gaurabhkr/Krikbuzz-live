@@ -137,9 +137,6 @@
         gsap.fromTo(segs,
           { scaleY: 0, transformOrigin: "50% 50%" },
           { scaleY: 1, duration: 0.4, stagger: 0.02, ease: "power2.out", clearProps: "transform" });
-        gsap.fromTo(root.querySelectorAll("#bowlersChart .bo-bar-runs"),
-          { scaleY: 0, transformOrigin: "50% 50%" },
-          { scaleY: 1, duration: 0.4, stagger: 0.02, ease: "power2.out", clearProps: "transform" });
       }
     };
     return () => { KrikMotion.charts = function () {}; };

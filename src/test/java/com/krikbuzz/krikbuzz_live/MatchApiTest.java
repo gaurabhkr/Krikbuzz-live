@@ -77,8 +77,7 @@ class MatchApiTest {
                 .andExpect(jsonPath("$.currentRunRate").exists())
                 .andExpect(jsonPath("$.ballsRemaining").exists())
                 .andExpect(jsonPath("$.projectedRuns").exists())
-                .andExpect(jsonPath("$.batters").isArray())
-                .andExpect(jsonPath("$.bowlers").isArray());
+                .andExpect(jsonPath("$.batters").isArray());
 
         mvc.perform(get("/api/matches/demo/charts").param("innings", "0"))
                 .andExpect(status().isBadRequest());

@@ -54,7 +54,6 @@ Additional panels (all from the same `/charts` response):
 
 - **Current vs required RR** — two horizontal baseline lines: current RR (accent solid), required RR (gold dashed, only when a target exists, i.e. innings ≥ 2). Footer note: target, projected score, balls remaining. Single 3-tick axis.
 - **Batter run breakdown** — horizontal stacked bars per batter (top 6 by runs): dots (rule-strong), 1s (muted), 2s–3s (violet `#c58bff`), 4s (aqua), 6s (gold). Row label shows `name runs (balls)`. Width segments are proportional to share of balls faced.
-- **Bowler economy by over** — per bowler (top 4 by wickets), a lane of small vertical bars, one per over bowled, height = runs conceded that over; bars turn red and get a `W` marker when the over contained a wicket. Axis labels overs actually bowled (not fixed 20).
 
 ## Motion (GSAP, `motion.js`)
 
@@ -71,7 +70,7 @@ All gated by `gsap.matchMedia("(prefers-reduced-motion: no-preference)")` — re
 | New over begins | only the new Manhattan bar grows + last worm dot pops (400ms) |
 | Same-over update | no chart animation — bars already at final geometry |
 | Charts while reduced motion | hook is a no-op; final SVG shown immediately |
-| New chart panels first render | RR lines fade in; batter segments + bowler bars grow (scaleY, 400ms, 20ms stagger) |
+| New chart panels first render | RR lines fade in; batter segments grow (scaleY, 400ms, 20ms stagger) |
 
 Rules: never animate `width/height/top/left`; transform/opacity only; clearProps after entrance; keep durations ≤ 600ms.
 

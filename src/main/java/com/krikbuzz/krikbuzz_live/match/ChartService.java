@@ -11,7 +11,7 @@ import org.springframework.stereotype.Service;
 /**
  * Aggregates the persisted ball-by-ball rows into chart series:
  * Manhattan (runs/wickets/boundaries per over), the cumulative run worm,
- * current vs required run rate, batter run breakdown and bowler economy by over.
+ * current vs required run rate, and batter run breakdown.
  * Computed from the DB, so charts stay exact even though replay is capped.
  */
 @Service
@@ -19,7 +19,6 @@ public class ChartService {
 
     public static final int MAX_OVERS = 20;
     private static final int MAX_BATTERS = 6;
-    private static final int MAX_BOWLERS = 4;
 
     private final BallRepository ballRepository;
 
@@ -49,18 +48,6 @@ public class ChartService {
             double strikeRate) {
     }
 
-    public record BowlerOver(int over, int balls, int runs, int wickets) {
-    }
-
-    public record BowlerSplit(
-            String bowler,
-            int legalBalls,
-            int runsConceded,
-            int wickets,
-            double economy,
-            List<BowlerOver> byOver) {
-    }
-
     public record Charts(
             String matchId,
             int innings,
@@ -74,8 +61,7 @@ public class ChartService {
             Double requiredRunRate,
             int ballsRemaining,
             long projectedRuns,
-            List<BatterSplit> batters,
-            List<BowlerSplit> bowlers) {
+            List<BatterSplit> batters) {
     }
 
     public Charts charts(String matchId, int innings) {
@@ -85,10 +71,6 @@ public class ChartService {
         Map<Integer, int[]> byOver = new TreeMap<>();
         // batter -> [runs, balls, dots, ones, twos, fours, sixes]
         Map<String, int[]> byBatter = new LinkedHashMap<>();
-        // bowler -> [legalBalls, runsConceded, wickets]
-        Map<String, int[]> byBowler = new LinkedHashMap<>();
-        // bowler -> over -> [balls, runs, wickets]
-        Map<String, Map<Integer, int[]>> bowlerOvers = new LinkedHashMap<>();
 
         long totalRuns = 0;
         long totalWickets = 0;
@@ -129,33 +111,6 @@ public class ChartService {
                 }
             }
 
-            // Bowler split: byes/leg-byes are not charged to the bowler; run-outs are not his wicket.
-            if (ball.getBowler() != null) {
-                int[] bowl = byBowler.computeIfAbsent(ball.getBowler(), k -> new int[3]);
-                boolean charged = ball.getType() != BallType.BYE && ball.getType() != BallType.LEG_BYE;
-                boolean bowlerWicket = ball.isWicket() && ball.getWicketType() != WicketType.RUN_OUT;
-                if (legal) {
-                    bowl[0]++;
-                }
-                if (charged) {
-                    bowl[1] += ball.getTotalRuns();
-                }
-                if (bowlerWicket) {
-                    bowl[2]++;
-                }
-                int[] overAgg = bowlerOvers
-                        .computeIfAbsent(ball.getBowler(), k -> new TreeMap<>())
-                        .computeIfAbsent(ball.getOver(), k -> new int[3]);
-                if (legal) {
-                    overAgg[0]++;
-                }
-                if (charged) {
-                    overAgg[1] += ball.getTotalRuns();
-                }
-                if (bowlerWicket) {
-                    overAgg[2]++;
-                }
-            }
         }
 
         List<OverPoint> overs = new ArrayList<>(byOver.size());
@@ -179,24 +134,6 @@ public class ChartService {
             batters = new ArrayList<>(batters.subList(0, MAX_BATTERS));
         }
 
-        List<BowlerSplit> bowlers = new ArrayList<>();
-        for (Map.Entry<String, int[]> entry : byBowler.entrySet()) {
-            int[] b = entry.getValue();
-            double economy = b[0] == 0 ? 0.0 : b[1] * 6.0 / b[0];
-            List<BowlerOver> overList = new ArrayList<>();
-            for (Map.Entry<Integer, int[]> oe : bowlerOvers.getOrDefault(entry.getKey(), Map.of()).entrySet()) {
-                int[] o = oe.getValue();
-                overList.add(new BowlerOver(oe.getKey(), o[0], o[1], o[2]));
-            }
-            bowlers.add(new BowlerSplit(entry.getKey(), b[0], b[1], b[2], economy, overList));
-        }
-        bowlers.sort(Comparator.comparingInt(BowlerSplit::wickets).reversed()
-                .thenComparingDouble(BowlerSplit::economy)
-                .thenComparing(BowlerSplit::bowler));
-        if (bowlers.size() > MAX_BOWLERS) {
-            bowlers = new ArrayList<>(bowlers.subList(0, MAX_BOWLERS));
-        }
-
         // Chase context: target only exists once a previous innings has data.
         Long target = null;
         if (innings > 1) {
@@ -214,6 +151,6 @@ public class ChartService {
         long projectedRuns = Math.round(currentRunRate * MAX_OVERS);
 
         return new Charts(matchId, innings, overs, totalRuns, totalWickets, legalBalls, MAX_OVERS,
-                target, currentRunRate, requiredRunRate, ballsRemaining, projectedRuns, batters, bowlers);
+                target, currentRunRate, requiredRunRate, ballsRemaining, projectedRuns, batters);
     }
 }
