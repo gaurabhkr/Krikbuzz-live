@@ -1,0 +1,19 @@
+# Keep secrets and local build output out of the Docker build context.
+.git
+.gitignore
+.gitattributes
+target
+.env
+.env.*
+*.pem
+*.key
+
+# Docs / dev tooling are not needed in the image.
+*.md
+docs
+adr
+agent.md
+.idea
+.vscode
+*.iml
+.DS_Store
