@@ -229,6 +229,19 @@ Fix scope approved 2026-12-26; all bugs fixed, backend regression suite green (4
 
 Full M1–M7 / goals / UI verification report is in the conversation (Phase 2 compliance review). TL;DR: all 7 mandatory features are implemented and the backend contract suite is green (45 run / 0 fail / 1 skipped after the 2026-12-26 bug-fix pass); BUG-001…BUG-007 are fixed (frontend ones pending a manual browser check). The **critical gap is a live deployment (Phase G)** — no `README.md`, no load script, no keep-awake ping yet, so the "works on the live link" acceptance is unmet.
 
+#### BUG-008 - Feed drops every ordinary (dot) ball; numbers appear to skip
+- **Severity:** High (core live feed shows only boundaries/wickets/extras)
+- **Confidence:** High (reproduced in a headless browser against the local server)
+- **Status:** Fixed (2026-12-26)
+- **Found:** 2026-12-26 (reported by user: feed showed 44, 47, 49 instead of every ball)
+- **Location:** `src/main/resources/static/app.js` `appendFeed()` -> `li.classList.add(ballClass(ball))`
+- **Reproduction:** Open the live feed. `ballClass()` returns `""` for a normal ball (no four/six/wicket/extra), and `classList.add("")` throws `SyntaxError` before `feed.insertBefore(...)`. The error is swallowed by `ws.onmessage`'s `try/catch` and `backfillFeed`'s `catch {}`.
+- **Expected:** Every ball (including dots) appears in the feed, seq consecutive.
+- **Actual:** Only 4s, 6s, wickets, wides/no-balls were rendered; plain balls vanished, so shown numbers skipped (e.g. 44 -> 47 -> 49). REST backfill also aborted at its first dot ball, so first load showed only a handful of rows.
+- **Impact:** High - appeared as missing/skipped balls in the product's primary view; server, DB and WS were always correct (verified 75/75 WS frames, 0 gaps).
+- **Proposed Fix:** Only add the class when non-empty (`const cls = ballClass(ball); if (cls) li.classList.add(cls);`).
+- **Verification:** `node --check app.js` passes; headless browser run against the local server after the fix shows consecutive ball numbers in the feed (see commit message). Full Maven suite green.
+
 ### Risks / Improvements (not bugs)
 
 - Seeded credentials `admin@krikbuzz.dev/adminpass123` and the dev JWT secret are in code; must be overridden via env in prod (already planned in `SECURITY.md`).

@@ -183,7 +183,10 @@ function appendFeed(ball, opts = {}) {
   const text = document.createElement("span");
   const wicket = ball.wicket ? " · WICKET" : "";
   text.textContent = (ball.commentary || "") + wicket;
-  li.classList.add(ballClass(ball));
+  // classList.add("") throws, which used to drop every ordinary (dot) ball from
+  // the feed before it was inserted. Only add the class when there is one.
+  const outcomeCls = ballClass(ball);
+  if (outcomeCls) li.classList.add(outcomeCls);
   li.append(seq, text);
   feed.insertBefore(li, feed.firstChild);
   while (feed.children.length > 50) feed.lastChild.remove();
