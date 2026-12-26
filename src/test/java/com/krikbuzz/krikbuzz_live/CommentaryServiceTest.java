@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 
 class CommentaryServiceTest {
 
-    private final CommentaryService service = new CommentaryService(null);
+    private final CommentaryService service = new CommentaryService(null, false, 0);
 
     private Ball ball(BallType type, int runsOffBat, int extras, boolean wicket) {
         return new Ball("demo", 1, 1, 2, 3, type, runsOffBat, extras, extras + runsOffBat,

@@ -98,7 +98,7 @@ public class AskService {
     private String format(String intent, Map<String, Object> facts) {
         String prompt = "Answer as a cricket commentator. Use ONLY the numbers provided. "
                 + "Facts: " + facts + ". One short sentence.";
-        String llmAnswer = llm.available() ? llm.chat("You are a grounded cricket assistant.", prompt) : null;
+        String llmAnswer = llm.available() ? llm.chat("ask", "You are a grounded cricket assistant.", prompt) : null;
         if (llmAnswer == null) {
             return template(intent, facts);
         }

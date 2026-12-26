@@ -96,6 +96,48 @@ concat (absolute method paths don't exist → `/api/me` in its own controller).
 - [x] `agent.md` §8 "Mistakes — Do Not Repeat" + VERIFY / DoD browser-verification rules — commit `0e627d9`
 - [x] `ARCHITECTURE.md` synced with shipped code — commit `ec6b708` (local commit, push pending fresh PAT)
 - [x] Chat shows sender **name** instead of `User #id` (`ChatMessage.userName` transient field resolved in `ChatService`, included in REST + WS payloads; fallback `User #id` when name blank) — `ChatApiTest` asserts `userName`; browser-verified (chat row shows `Fan · time`)
+- [x] AI commentary phrase bank wired (ADR-0002): `CommentaryService` builds the bank at startup in a background thread — 11 archetype calls spaced 6.5s (`AI_COMMENTARY_BANK`, `AI_COMMENTARY_SPACING_MS`), rejects digit/placeholder-less lines, fills `{batter}`/`{bowler}`/`{runs}` locally per ball (zero LLM calls during play), template fallback per archetype; `LlmClient.chat(endpoint, …)` logs every attempt to `ai_usage_log`; `AskService` passes endpoint `ask`. Tests: `CommentaryBankTest` (6), `LlmClientTest` (4, local HTTP stub). Suite: 59 run / 0 fail / 1 skipped
+- [x] Groq model fix (2026-12-27): `llama-3.3-70b-versatile` returns **404 model_not_found** on Groq now (verified live with the temporary key — bank init got 0/11 lines). Switched default `AI_MODEL` to `openai/gpt-oss-20b` + `AI_REASONING_EFFORT=low` + `AI_MAX_TOKENS=500` (gpt-oss otherwise spends the token budget on hidden `reasoning` and returns empty `content`). Verified against Groq: 200 OK, ~0.17s, 6 usable lines. `qwen/qwen3.8-27b` also works as an alternative model.
+- [x] End-to-end with real Groq key (temporary, via process env only): startup bank `11 of 11 archetypes, 61 lines` in ~71s; headless-browser feed shows AI-written lines with real batter/bowler names (correct roles after prompt sharpening); Ask returns LLM-phrased grounded answer ("4 wickets down for 17 runs at a run rate of 4.08 in 4.2 overs."); `LlmClient` logs failures with HTTP status; tests green (59 run / 0 fail / 1 skipped).
+
+## Additional features (ideas — data already in `balls.batter` / `balls.bowler`)
+
+Idea backlog for features that can be built from the existing batter/bowler columns on `balls`
+(no schema change for the P1/P2 items; both fields are already exposed in the ball JSON and WS payloads).
+Status: 🔎 ideas only — none started.
+
+### Prerequisite — make sim batter/bowler assignment realistic
+- [ ] `SimulatorService` currently picks `batter = BATTER_NAMES[(seq-1) % 12]` (a different batter every ball) and
+  `bowler = BOWLER_NAMES[(seq/6) % 12]` (changes every 6 *seq*, including extras). Per-player stats would be
+  meaningless until this is fixed.
+- [ ] Track striker + non-striker: striker keeps strike, odd runs swap, end of over swaps, wicket brings the next
+  batter in (order from `BATTER_NAMES`); bowler bowls the full over and can't bowl consecutive overs.
+  (Optional: persist `nonStriker` on `Ball` if partnerships should survive restarts without inference.)
+
+### P1 — Batting card + bowling figures (scorecard)
+- [ ] **Batting card** per innings: batter, runs, balls faced, 4s, 6s, strike rate, dismissal (`b …` / `c … b …` / `lbw b …` / `not out`), from `balls.batter` + `runsOffBat`/`extra`/`wicketType`/`bowler`.
+- [ ] **Bowling figures** per innings: bowler, overs (legal balls / 6), maidens, runs conceded, wickets, economy, from `balls.bowler` (wides/no-balls charged to bowler; byes/leg-byes not; balls faced = legal + no-balls, never wides).
+- [ ] `GET /api/matches/{id}/scorecard?innings=` returning `{ batting: [...], bowling: [...] }` computed in `ScorecardService`; UI "Scorecard" section under the live feed, updating live from WS balls.
+
+### P1 — Player context in the live experience
+- [ ] **Striker / bowler strip** under the hero score: current batter `34* (21)` and current bowler `1/18 (3.2 ov)`, refreshed from the same aggregate.
+- [ ] **Milestone alerts** in the feed: fifty / century (`FIFTY — V Kohli 52 (34)`) and three-wicket haul (`3/24 — M Starc`), computed from the aggregates and rendered as a distinct feed row; AI commentary can mention them in a grounded way.
+
+### P1 — Ask the match: player intents
+- [ ] Extend `AskService` classify/compute: "How many runs did Kohli score?", "Who is the top scorer?", "How many wickets does Starc have?", "What is the run rate in the last over?" — answers computed from `balls`, passing through the existing grounded-number verification.
+
+### P2 — Partnerships, fall of wickets, matchups
+- [ ] **Partnership tracker**: current stand runs + balls for the last wicket (from innings balls after the last wicket), shown under the score.
+- [ ] **Fall of wickets**: `1-12 (R Sharma, 2.3 ov)`, `2-31 (V Kohli, 4.1 ov)` … — who, how, which bowler, score at dismissal.
+- [ ] **Batter vs bowler matchup**: balls, runs, dismissals, SR for a (batter, bowler) pair; Ask intent "How does Kohli fare against Starc?".
+
+### P2 — Leaderboards from the same data
+- [ ] **Orange Cap / Purple Cap** panel: top scorer and top wicket-taker for the innings/match (reuses batting/bowling aggregates; could also sit next to the prediction leaderboard).
+- [ ] **Per-over summary**: runs/wickets/which bowler per over (`last_over` logic already exists in `AskService`) — a compact over-by-over list or mini bar strip.
+
+### P3 — Bigger, only if time allows
+- [ ] **Player predictions**: predict the top scorer or the next wicket-taker (new bucket type, reuses scoring/leaderboard) — larger scope, needs lock semantics and scoring rules.
+- [ ] **Season/player leaderboard**: aggregate across matches/innings if a second match is ever added.
 
 ## Known bugs / notes
 
@@ -264,8 +306,10 @@ Full M1–M7 / goals / UI verification report is in the conversation (Phase 2 co
 ### Risks / Improvements (not bugs)
 
 - Seeded credentials `admin@krikbuzz.dev/adminpass123` and the dev JWT secret are in code; must be overridden via env in prod (already planned in `SECURITY.md`).
-- `CommentaryService.enrichWithLlm` is dead code; ADR-0002's startup LLM phrase-bank generation isn't wired (template bank only). Not a functional defect.
+- ~~`CommentaryService.enrichWithLlm` is dead code; ADR-0002's startup LLM phrase-bank generation isn't wired (template bank only).~~ **Fixed 2026-12-27:** startup phrase bank wired (bounded 11 calls, background, local per-ball fill, template fallback, `ai_usage_log` populated).
 - ~~`GET /api/matches/{id}/balls` loads + annotates the entire backlog (unbounded growth on a forever-running match).~~ **Fixed 2026-12-26 (`a931378`):** REST + WS catch-up are capped to the latest `app.replay.max-balls` (default 300, env `REPLAY_MAX_BALLS`); old balls remain in DB for the scorecard and Ask.
 - Mixed Jackson imports (`com.fasterxml.jackson` on entities vs `tools.jackson` services) — property names currently coincide, so no impact; worth unifying.
 - Known deferred test `liveFramesArriveInOrderAfterConnect` (WsRealtimeTest) remains disabled — harness flake under JDK WS client, not a product bug.
+- Groq free-tier model names change: `llama-3.3-70b-versatile` is retired; default is `openai/gpt-oss-20b` with `reasoning_effort=low`. If Groq retires that too, set `AI_MODEL` (e.g. `qwen/qwen3.8-27b`) — no code change.
+- Temporary Groq key was pasted in chat on 2026-12-27 for local testing — **must be revoked/deleted** and a fresh one pasted straight into Render (never in chat/repo).
 - Chat rate-limiter is in-memory (single-instance OK).

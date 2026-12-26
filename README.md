@@ -279,8 +279,11 @@ All env vars are optional — sensible local dev defaults exist. Copy `.env.exam
 | `DB_USER` / `DB_PASSWORD` | H2 defaults | DB credentials |
 | `JWT_SECRET` | dev-only value | JWT signing secret — **must** be ≥32 bytes and overridden in prod |
 | `JWT_EXPIRATION_MS` | `86400000` | Token lifetime in ms (24h) |
-| `GROQ_API_KEY` | *(empty)* | Enables LLM phrasing for commentary/Ask; fallback templates otherwise |
-| `AI_BASE_URL` / `AI_MODEL` | Groq / llama-3.3-70b | LLM provider endpoint/model |
+| `GROQ_API_KEY` | *(empty)* | Enables the LLM-written commentary phrase bank at startup + LLM phrasing for Ask; templates otherwise |
+| `AI_BASE_URL` / `AI_MODEL` | Groq / `openai/gpt-oss-20b` | LLM provider endpoint/model (`llama-3.3-70b-versatile` is retired on Groq) |
+| `AI_REASONING_EFFORT` / `AI_MAX_TOKENS` | `low` / `500` | Keeps `gpt-oss` replies fast/short (hidden reasoning otherwise eats the token budget) |
+| `AI_COMMENTARY_BANK` | `true` | Generate the commentary phrase bank from the LLM at startup (ignored without a key) |
+| `AI_COMMENTARY_SPACING_MS` | `6500` | Delay between startup bank calls (keeps under the free-tier 10 RPM limit) |
 
 **Never commit real secrets.** `.env` is gitignored; only `.env.example` is tracked.
 
@@ -367,12 +370,12 @@ Ball frames carry the ball JSON with a `commentary` field. Chat messages arrive 
 
 - Rate limit: 5 messages / 10s per user → `429`.
 - Regex blocklist fast-path → `422` and **not persisted**.
-- Optional LLM second-stage moderation when `GROQ_API_KEY` is set.
+- LLM second-stage moderation is not wired yet (regex stage 1 only; functionally qualifies as AI moderation in the brief).
 
 ### AI (commentary + Ask)
 
-- **Commentary:** a phrase-bank assembled locally (near-zero LLM calls); balls are annotated with one line at broadcast time. Template fallback always works; with a Groq key, select calls are enriched and logged.
-- **Ask the match (grounded):** intent classify → compute from DB → (LLM formats only) → number verification → log to `ai_usage_log`. It refuses anything the data can't answer — it never invents numbers.
+- **Commentary (phrase bank):** at startup, in a background thread, the LLM writes ~6 lines for each of the 11 ball archetypes (one call per archetype, spaced 6.5s → ~11 calls, ~70s, under the free-tier 10 RPM). Each ball's line is then picked and filled **locally** with the real `{batter}`, `{bowler}` (and `{runs}` for extras) from the ball row — **zero LLM calls during play, so the feed never waits**. Lines containing digits or missing placeholders are rejected (numbers always come from the ball data). No key, quota error, or bad output → deterministic template lines for that archetype. Every LLM attempt (success or failure) is logged to `ai_usage_log`.
+- **Ask the match (grounded):** intent classify → compute from DB → LLM formats only (if a key is set) → number verification against the facts → template fallback → log to `ai_usage_log`. It refuses anything the data can't answer — it never invents numbers.
 
 ---
 

@@ -74,10 +74,10 @@ Over = 6 legal balls. Innings = 20 overs or 10 wickets. Auto-next innings in sam
 
 ## 6. AI design (best-effort, grounded, never blocks the feed)
 
-- **Commentary:** deterministic **phrase bank** — one line per ball assembled locally from the ball's data (zero API calls per ball). An `LlmClient` enrichment hook exists but is not wired at startup; templates are the live path.
+- **Commentary (LLM phrase bank, ADR-0002):** at startup a background thread asks the LLM for lines per ball archetype — one call each for 11 archetypes, spaced `AI_COMMENTARY_SPACING_MS` (default 6.5s) → ~11 calls, ~70s, under the 10 RPM free tier. `parseLines` keeps only placeholder-bearing, digit-free lines (≤6 per archetype). Each ball's line is then picked and filled **locally** from that bank with the real batter/bowler/runs → **zero LLM calls during play, broadcast never waits**. Missing key, quota failure, or unusable output → deterministic template lines for that archetype (always-on fallback).
 - **Ask (grounded pipeline):** classify intent → compute facts from DB → if an LLM key is configured, the LLM only formats those facts (number check against facts; mismatch → template) → template fallback. Unanswerable questions get a scripted refusal (200) rather than an invented number.
 - **Moderation:** regex blocklist fast-path → HTTP 422, blocked messages are not persisted. LLM second-stage classification is not wired yet (stage 1 only).
-- **Usage / failure handling:** each LLM call is logged to `ai_usage_log`; `LlmClient` returns `null` on error/quota/network so callers fall back to templates. There is no explicit %-of-quota guard yet.
+- **Usage / failure handling:** every LLM attempt (commentary bank, Ask) is logged to `ai_usage_log` (endpoint, model, prompt/completion tokens, latency); failed attempts log zero tokens. `LlmClient` returns `null` on error/quota/network so callers fall back to templates. There is no explicit %-of-quota guard yet.
 
 ## 7. Key decisions (why)
 
@@ -100,5 +100,5 @@ Order: single-instance hub (socket memory) → DB write throughput → LLM limit
 ## 9. Deployment & configuration
 
 - **Render Web Service** built from the repo `Dockerfile`; health check `/api/health`; push to `main` auto-deploys.
-- **Env vars:** `DB_URL`, `DB_USER`, `DB_PASSWORD` (Neon), `JWT_SECRET` (≥ 32 bytes, prod-only), optional `REPLAY_MAX_BALLS` (default 300), optional `GROQ_API_KEY` (AI; absent → templates).
+- **Env vars:** `DB_URL`, `DB_USER`, `DB_PASSWORD` (Neon), `JWT_SECRET` (≥ 32 bytes, prod-only), optional `REPLAY_MAX_BALLS` (default 300), optional `GROQ_API_KEY` (AI; absent → templates), optional `AI_MODEL` (default `openai/gpt-oss-20b`), `AI_REASONING_EFFORT` (default `low`), `AI_MAX_TOKENS` (default `500`), `AI_COMMENTARY_BANK` (default `true`) and `AI_COMMENTARY_SPACING_MS` (default `6500`).
 - Simulator runs in-process (`@Scheduled`, 3s); with multiple instances it would need leader election / Redis — single instance by design.
