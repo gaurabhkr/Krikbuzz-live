@@ -122,6 +122,7 @@ Status: 🔎 ideas only — none started.
 ### P1 — Player context in the live experience
 - [ ] **Striker / bowler strip** under the hero score: current batter `34* (21)` and current bowler `1/18 (3.2 ov)`, refreshed from the same aggregate.
 - [ ] **Milestone alerts** in the feed: fifty / century (`FIFTY — V Kohli 52 (34)`) and three-wicket haul (`3/24 — M Starc`), computed from the aggregates and rendered as a distinct feed row; AI commentary can mention them in a grounded way.
+- [ ] **Team squads section (near batter/bowler)** — a "Teams" panel showing **both teams' full 12-player squads in a table** (name + role, e.g. Batter / Bowler / All-rounder / WK). The simulator already knows two fixed squads (`BATTER_NAMES` = team A, `BOWLER_NAMES` = team B in `SimulatorService`). Backend: a static squad endpoint (e.g. `GET /api/matches/{id}/teams`) returning `{ teamA: { name, players: [{name, role}] }, teamB: {...} }` — no schema change, just a constant list. Frontend: a collapsible "Teams" card under the scorecard/beside the feed, rendered as two tables, highlighting which players are currently batting/bowling (from the last ball) where available. Pure display, no scoring impact.
 
 ### P1 — Ask the match: player intents
 - [ ] Extend `AskService` classify/compute: "How many runs did Kohli score?", "Who is the top scorer?", "How many wickets does Starc have?", "What is the run rate in the last over?" — answers computed from `balls`, passing through the existing grounded-number verification.
@@ -135,7 +136,20 @@ Status: 🔎 ideas only — none started.
 - [ ] **Orange Cap / Purple Cap** panel: top scorer and top wicket-taker for the innings/match (reuses batting/bowling aggregates; could also sit next to the prediction leaderboard).
 - [ ] **Per-over summary**: runs/wickets/which bowler per over (`last_over` logic already exists in `AskService`) — a compact over-by-over list or mini bar strip.
 
+### P2 — Charts & visualisations (from existing `balls` data — no schema change)
+Rendering approach: **inline SVG built in vanilla JS, animated with GSAP inside `motion.js`** — no chart library/CDN, no build toolchain. Monochrome axes, semantic colours only (aqua four, gold six, red wicket), `aria-label`/sr-only table fallback, reduced-motion respected. All charts update live when a WS ball arrives.
+
+- [x] **Manhattan chart (runs per over)** — DONE 2026-12-27. Stacked bars per over: other runs (accent), fours (aqua), sixes (gold); red dot marks wicket overs; 20 fixed slots; current over highlighted. Data from `GET /api/matches/{id}/charts?innings=` (`ChartService`). Inline SVG in `app.js`, reduced-motion-aware GSAP entrance in `motion.js`.
+- [x] **Run worm (cumulative score)** — DONE 2026-12-27 (single innings line/area; multi-innings overlay still optional). Cumulative runs by over, accent line + 10% area fill, last-point dot, fixed 20-over axis. Same endpoint (`cumulativeRuns` per over). sr-only table + aria-label summaries for both charts.
+- [x] **Current vs required run rate** — DONE 2026-12-27. Two horizontal baseline lines (current accent solid, required gold dashed when a target exists); footer shows target, projected score at 20 overs, balls remaining. Backend computes `target`/`requiredRunRate`/`projectedRuns`/`ballsRemaining` in `ChartService` (chase only).
+- [x] **Batter run breakdown** — DONE 2026-12-27. Horizontal stacked bars per batter (top 6 by runs): dots / 1s / 2s–3s / 4s / 6s, widths proportional to share of balls faced; row label `name runs (balls)`. Wides excluded from balls faced; no-balls counted.
+- [x] ~~**Bowler economy by over**~~ — REMOVED 2026-12-27 at user request (chart + backend aggregate + tests reverted). Backend bowler split no longer computed; `bowlers`/`)byOver` fields dropped from `/charts`.
+- [ ] **Batter vs bowler head-to-head mini chart** — bars for balls, runs, dismissals for a selected pair (reuses the matchup aggregate).
+- [ ] **Partnership / fall-of-wickets timeline** — score axis with dots at each wicket (`1-12`, `2-31` …) and partnership bars between them. Depends on the striker/inference prerequisite and FOW aggregate.
+- [ ] **Prediction accuracy sparkline** (optional, not ball/bowler data) — points over time per user on the leaderboard, if the chart layer already exists.
+
 ### P3 — Bigger, only if time allows
+- [ ] **Wagon wheel / pitch map** — NOT possible from current data: `balls` has no shot direction or pitch/length info. Would need new nullable columns (e.g. `shotAngle`, `shotZone`, `length`) + simulator outcome; high effort, lower priority than the charts above.
 - [ ] **Player predictions**: predict the top scorer or the next wicket-taker (new bucket type, reuses scoring/leaderboard) — larger scope, needs lock semantics and scoring rules.
 - [ ] **Season/player leaderboard**: aggregate across matches/innings if a second match is ever added.
 
