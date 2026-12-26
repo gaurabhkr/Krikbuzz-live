@@ -4,6 +4,11 @@
 "use strict";
 
 (function () {
+  // Chart hook is always present (no-op by default); the reduced-motion-aware
+  // implementation below replaces it only when motion is allowed.
+  const KrikMotion = window.KrikMotion = window.KrikMotion || {};
+  KrikMotion.charts = function () {};
+
   if (typeof gsap === "undefined") return; // graceful when CDN offline
 
   const mm = gsap.matchMedia();
@@ -87,5 +92,44 @@
       });
       observer.observe(scoreEl, { childList: true, characterData: true, subtree: true });
     }
+
+    /* 5. Charts: bars grow from the baseline; worm line draws in.
+       mode "all" = first render / innings change, "new" = a new over just began,
+       "none" = same over updated (bars are already at their final SVG geometry). */
+    KrikMotion.charts = function (root, mode) {
+      if (!root || !mode || mode === "none") return;
+      const bars = root.querySelectorAll(mode === "new" ? ".m-bar-new" : ".m-bar");
+      if (bars.length) {
+        gsap.fromTo(bars, { scaleY: 0 }, {
+          scaleY: 1,
+          transformOrigin: "50% 100%",
+          duration: 0.45,
+          stagger: mode === "all" ? 0.018 : 0,
+          ease: "power2.out",
+          clearProps: "transform",
+        });
+      }
+      if (mode === "all") {
+        const line = root.querySelector(".c-worm-line");
+        if (line && typeof line.getTotalLength === "function") {
+          const len = line.getTotalLength();
+          gsap.fromTo(line,
+            { strokeDasharray: len, strokeDashoffset: len },
+            { strokeDashoffset: 0, duration: 0.9, ease: "power2.out", clearProps: "strokeDasharray,strokeDashoffset" });
+        }
+        const area = root.querySelector(".c-worm-area");
+        if (area) {
+          gsap.fromTo(area, { opacity: 0 }, { opacity: 1, duration: 0.9, ease: "power1.out", clearProps: "opacity" });
+        }
+      } else {
+        const lastDot = root.querySelector(".c-worm-dot-last");
+        if (lastDot) {
+          gsap.fromTo(lastDot,
+            { scale: 0, transformOrigin: "50% 50%" },
+            { scale: 1, duration: 0.4, ease: "back.out(2)", clearProps: "transform" });
+        }
+      }
+    };
+    return () => { KrikMotion.charts = function () {}; };
   });
 })();

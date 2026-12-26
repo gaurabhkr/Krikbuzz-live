@@ -48,6 +48,40 @@
         </div>
       </div>
 
+      <section id="chartsCard" class="section charts" aria-labelledby="chartsTitle">
+        <div class="section-head">
+          <h2 id="chartsTitle">Match charts</h2>
+          <span id="chartsMeta" class="charts-meta"></span>
+        </div>
+        <div class="charts-grid">
+          <figure class="chart">
+            <figcaption class="chart-title">
+              <span>Runs per over</span>
+              <span class="chart-legend" aria-hidden="true">
+                <span><i class="legend-four"></i>four</span>
+                <span><i class="legend-six"></i>six</span>
+                <span><i class="legend-other"></i>other</span>
+                <span><i class="legend-wicket"></i>wicket</span>
+              </span>
+            </figcaption>
+            <div id="manhattanChart" class="chart-body" role="img" aria-label="Runs per over chart"></div>
+          </figure>
+          <figure class="chart">
+            <figcaption class="chart-title">
+              <span>Run worm</span>
+              <span class="chart-note">cumulative runs by over</span>
+            </figcaption>
+            <div id="wormChart" class="chart-body" role="img" aria-label="Cumulative runs by over chart"></div>
+          </figure>
+        </div>
+        <p id="chartsError" class="error" role="alert" hidden></p>
+        <table id="chartsTable" class="sr-only">
+          <caption>Runs and wickets per over</caption>
+          <thead><tr><th scope="col">Over</th><th scope="col">Runs</th><th scope="col">Wickets</th><th scope="col">Cumulative</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </section>
+
       <div class="grid">
         <section class="section" aria-labelledby="feedTitle">
           <div class="section-head"><h2 id="feedTitle">Live feed</h2></div>

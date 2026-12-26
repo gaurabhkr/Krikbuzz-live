@@ -65,6 +65,23 @@ class MatchApiTest {
     }
 
     @Test
+    void chartsEndpointReturnsOversAndTotals() throws Exception {
+        mvc.perform(get("/api/matches/demo/charts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.matchId").value("demo"))
+                .andExpect(jsonPath("$.innings").value(1))
+                .andExpect(jsonPath("$.overs").isArray())
+                .andExpect(jsonPath("$.totalRuns").exists())
+                .andExpect(jsonPath("$.totalWickets").exists());
+
+        mvc.perform(get("/api/matches/demo/charts").param("innings", "0"))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(get("/api/matches/nope/charts"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void simulateAsFanIsForbidden() throws Exception {
         mvc.perform(post("/api/matches/demo/simulate")
                         .header("Authorization", "Bearer " + fanToken())

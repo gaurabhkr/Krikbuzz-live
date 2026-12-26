@@ -1,6 +1,6 @@
 # DESIGN — Krikbuzz Live UI Handoff
 
-Revision: **4 — code + AI, Filllo-lean** (24 Dec 2026, card pass).
+Revision: **5 — code + AI, Filllo-lean + charts** (27 Dec 2026, charts pass).
 
 ## Direction
 
@@ -20,9 +20,9 @@ Revision: **4 — code + AI, Filllo-lean** (24 Dec 2026, card pass).
 | `--muted` | `#8b949e` | labels, meta |
 | `--accent` | `#5aa2ff` | **reserved**: score digits, live dot, primary button, focus ring |
 | `--good` / `--bad` | `#46c47a` / `#f08888` | success / error only |
-| `--aqua` | `#36d6c3` | boundary fours in the feed |
-| `--gold` | `#ffc23d` | sixes in the feed |
-| `--red` | `#ff4a3d` | wickets in the feed |
+| `--aqua` | `#36d6c3` | boundary fours in the feed + chart segments |
+| `--gold` | `#ffc23d` | sixes in the feed + chart segments |
+| `--red` | `#ff4a3d` | wickets in the feed + chart markers |
 | `--radius` / `--radius-lg` | `10px` / `18px` | controls / cards |
 | `--shadow` | `0 12px 32px rgba(0,0,0,.35)` | card elevation |
 | `--font` | Inter (+ system fallback) | body + UI |
@@ -40,6 +40,16 @@ Revision: **4 — code + AI, Filllo-lean** (24 Dec 2026, card pass).
 - Sections stack vertically, separated by hairline rules; 2-column grid ≥ 860px (feed side-by-side with predictions/chat/ask).
 - No boxes around sections — whitespace and rules do the grouping.
 
+## Charts (inline SVG, no chart library)
+
+Placed in a full-width "Match charts" card between the hero score and the 2-column grid; two panels side by side ≥ 860px, stacked below. Data: `GET /api/matches/{id}/charts?innings=` (aggregated from the DB in `ChartService`, so charts are not clipped by replay cap).
+
+- **Runs per over (Manhattan)** — 20 fixed over slots so the shape is stable as the match grows. Each bar stacks other runs (accent), fours (aqua), sixes (gold); a red dot above the bar marks an over with a wicket. The current over is brighter (`--accent-strong`). Y axis 3 ticks (0 / mid / max); X labels thin out to 1, 5, 10, 15, 20 on narrow widths.
+- **Run worm** — cumulative runs by over: accent line, flat 10% accent fill under it, dots per over, last dot emphasized. Fixed 20-over X axis; Y ceiling snaps to multiples of 6 (min 12).
+- **Sizing** — SVG rendered at the container's pixel width and re-rendered on resize (debounced, no animation). No text scaling distortion.
+- **Accessibility** — each chart body is `role="img"` with a live `aria-label` summary (best over; total after N overs); an sr-only `<table id="chartsTable">` carries the per-over data (over, runs, wickets, cumulative).
+- **Live** — refreshed on every ball (piggybacks `refreshScoreboard`), stale responses dropped by sequence guard + innings check.
+
 ## Motion (GSAP, `motion.js`)
 
 All gated by `gsap.matchMedia("(prefers-reduced-motion: no-preference)")` — reduced-motion users get none.
@@ -51,6 +61,10 @@ All gated by `gsap.matchMedia("(prefers-reduced-motion: no-preference)")` — re
 | New ball in feed | fade + rise 10px, 400ms |
 | New chat message | same, lighter |
 | Score change | count-up 600ms, power1.out |
+| Charts first render / innings change | bars grow from baseline (scaleY, 450ms, 18ms stagger); worm line draws via stroke-dashoffset 900ms; area fades in |
+| New over begins | only the new Manhattan bar grows + last worm dot pops (400ms) |
+| Same-over update | no chart animation — bars already at final geometry |
+| Charts while reduced motion | hook is a no-op; final SVG shown immediately |
 
 Rules: never animate `width/height/top/left`; transform/opacity only; clearProps after entrance; keep durations ≤ 600ms.
 
@@ -68,4 +82,4 @@ Rules: never animate `width/height/top/left`; transform/opacity only; clearProps
 - `src/main/resources/static/styles.css` — tokens + layout (the only styling file)
 - `src/main/resources/static/motion.js` — GSAP layer (no logic)
 - `src/main/resources/static/index.html` — semantic structure (IDs are the API for `app.js`; do not rename them); loads Inter + JetBrains Mono
-- `src/main/resources/static/app.js` — behavior only; never style or animate here
+- `src/main/resources/static/app.js` — behavior + chart SVG rendering (no styling, no animation; animations delegated to `window.KrikMotion.charts` in `motion.js`)

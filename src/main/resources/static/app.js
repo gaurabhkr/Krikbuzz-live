@@ -14,6 +14,8 @@ const state = {
   ws: null,
   reconnectTimer: null,
   currentInnings: 1,
+  charts: null,
+  chartsReq: 0,
 };
 
 /* ---------- small helpers ---------- */
@@ -159,11 +161,207 @@ async function refreshScoreboard() {
       }
       overSelect.value = String(sb.overNumber);
     }
+    refreshCharts();
   } catch (err) {
     $("scoreRuns").textContent = "–";
     setMessage($("predictionMessage"), "Scoreboard unavailable: " + err.message, "error");
   }
 }
+
+/* ---------- charts (Manhattan + run worm) ----------
+   Data comes from GET /api/matches/{id}/charts?innings= (aggregated from the DB,
+   not from the capped replay list). Inline SVG only — no chart library. */
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function svgNode(tag, attrs, text) {
+  const el = document.createElementNS(SVG_NS, tag);
+  if (attrs) for (const k in attrs) el.setAttribute(k, attrs[k]);
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+function niceCeiling(value, step) {
+  return Math.max(step, Math.ceil(value / step) * step);
+}
+
+async function refreshCharts() {
+  const innings = state.currentInnings;
+  const req = (state.chartsReq = (state.chartsReq || 0) + 1);
+  try {
+    const data = await api("/matches/" + MATCH + "/charts?innings=" + innings);
+    // Ignore stale responses (innings rotated or a newer request superseded this one).
+    if (req !== state.chartsReq || data.innings !== state.currentInnings) return;
+    setMessage($("chartsError"), "", "");
+    renderCharts(data);
+  } catch (err) {
+    if (req !== state.chartsReq) return;
+    setMessage($("chartsError"), "Charts unavailable: " + err.message, "error");
+  }
+}
+
+function renderCharts(data) {
+  const prev = state.charts;
+  let mode = "all";
+  if (prev && prev.innings === data.innings) {
+    mode = data.overs.length > prev.overs.length ? "new" : "none";
+  }
+  state.charts = data;
+  const oversCount = data.overs.length;
+  $("chartsMeta").textContent = "Innings " + data.innings + " · " + data.totalRuns + "/" + data.totalWickets
+    + (oversCount ? " · " + oversCount + (oversCount === 1 ? " over" : " overs") : "");
+  renderManhattan(data);
+  renderWorm(data);
+  renderChartsTable(data);
+  if (window.KrikMotion && typeof window.KrikMotion.charts === "function") {
+    window.KrikMotion.charts($("chartsCard"), mode);
+  }
+}
+
+function renderManhattan(data) {
+  const host = $("manhattanChart");
+  const overs = data.overs || [];
+  const W = Math.max(260, Math.round(host.clientWidth || 520));
+  const H = 180;
+  host.replaceChildren();
+  if (!overs.length) {
+    host.setAttribute("aria-label", "Runs per over chart — waiting for the first over.");
+    const svg = svgNode("svg", { viewBox: "0 0 " + W + " " + H, "aria-hidden": "true", focusable: "false" });
+    svg.appendChild(svgNode("text", { x: W / 2, y: H / 2, "text-anchor": "middle", class: "c-empty" }, "Waiting for the first ball…"));
+    host.appendChild(svg);
+    return;
+  }
+  const best = overs.reduce((a, b) => (b.runs > a.runs ? b : a));
+  host.setAttribute("aria-label", "Runs per over bar chart. Best over: over " + best.over + " with " + best.runs + " runs.");
+  const svg = svgNode("svg", { viewBox: "0 0 " + W + " " + H, "aria-hidden": "true", focusable: "false" });
+  host.appendChild(svg);
+
+  const pad = { l: 26, r: 8, t: 20, b: 22 };
+  const plotW = W - pad.l - pad.r;
+  const plotH = H - pad.t - pad.b;
+  const baseY = pad.t + plotH;
+  const slots = Math.max(20, overs.length);
+  const slotW = plotW / slots;
+  const maxRuns = Math.max(...overs.map((o) => o.runs), 1);
+  const step = maxRuns <= 24 ? 6 : 10;
+  const yMax = niceCeiling(maxRuns, step);
+  const yOf = (v) => baseY - (v / yMax) * plotH;
+
+  [0, yMax / 2, yMax].forEach((v) => {
+    const y = yOf(v);
+    svg.appendChild(svgNode("line", { x1: pad.l, x2: W - pad.r, y1: y, y2: y, class: v === 0 ? "c-axis" : "c-grid" }));
+    svg.appendChild(svgNode("text", { x: pad.l - 6, y: y + 3.5, "text-anchor": "end", class: "c-text" }, String(v)));
+  });
+
+  overs.forEach((o, i) => {
+    const cx = pad.l + (o.over - 1) * slotW + slotW / 2;
+    const bw = Math.max(4, Math.min(30, slotW * 0.62));
+    const x = cx - bw / 2;
+    const g = svgNode("g", { class: "m-bar" + (i === overs.length - 1 ? " m-bar-new is-current" : "") });
+    const sixH = ((o.sixes * 6) / yMax) * plotH;
+    const fourH = ((o.fours * 4) / yMax) * plotH;
+    const totalH = (o.runs / yMax) * plotH;
+    const otherH = Math.max(0, totalH - sixH - fourH);
+    let y = baseY;
+    const seg = (h, cls) => {
+      if (h <= 0.01) return;
+      y -= h;
+      g.appendChild(svgNode("rect", { x, y, width: bw, height: h, rx: 1.5, class: cls }));
+    };
+    seg(otherH, "seg-other");
+    seg(fourH, "seg-four");
+    seg(sixH, "seg-six");
+    if (o.wickets > 0) {
+      g.appendChild(svgNode("circle", { cx, cy: Math.max(pad.t - 6, y - 8), r: 3.4, class: "seg-wicket" }));
+    }
+    svg.appendChild(g);
+  });
+
+  const labelStep = slotW < 25 ? 5 : slotW < 34 ? 2 : 1;
+  for (let idx = 0; idx < slots; idx++) {
+    const overNo = idx + 1;
+    if ((overNo - 1) % labelStep !== 0 && overNo !== 20) continue;
+    const cx = pad.l + idx * slotW + slotW / 2;
+    svg.appendChild(svgNode("text", { x: cx, y: H - 6, "text-anchor": "middle", class: "c-text" }, String(overNo)));
+  }
+}
+
+function renderWorm(data) {
+  const host = $("wormChart");
+  const overs = data.overs || [];
+  const W = Math.max(260, Math.round(host.clientWidth || 520));
+  const H = 180;
+  host.replaceChildren();
+  if (!overs.length) {
+    host.setAttribute("aria-label", "Cumulative runs by over chart — waiting for the first over.");
+    const svg = svgNode("svg", { viewBox: "0 0 " + W + " " + H, "aria-hidden": "true", focusable: "false" });
+    svg.appendChild(svgNode("text", { x: W / 2, y: H / 2, "text-anchor": "middle", class: "c-empty" }, "Waiting for the first ball…"));
+    host.appendChild(svg);
+    return;
+  }
+  host.setAttribute("aria-label", "Cumulative runs by over line chart: " + data.totalRuns + " runs after "
+    + overs.length + (overs.length === 1 ? " over." : " overs."));
+  const svg = svgNode("svg", { viewBox: "0 0 " + W + " " + H, "aria-hidden": "true", focusable: "false" });
+  host.appendChild(svg);
+
+  const pad = { l: 26, r: 10, t: 16, b: 22 };
+  const plotW = W - pad.l - pad.r;
+  const plotH = H - pad.t - pad.b;
+  const baseY = pad.t + plotH;
+  const maxOver = Math.max(20, overs[overs.length - 1].over);
+  const yMax = niceCeiling(Math.max(data.totalRuns, 6), 6);
+  const xOf = (over) => pad.l + (over / maxOver) * plotW;
+  const yOf = (runs) => baseY - (runs / yMax) * plotH;
+
+  [0, yMax / 2, yMax].forEach((v) => {
+    const y = yOf(v);
+    svg.appendChild(svgNode("line", { x1: pad.l, x2: W - pad.r, y1: y, y2: y, class: v === 0 ? "c-axis" : "c-grid" }));
+    svg.appendChild(svgNode("text", { x: pad.l - 6, y: y + 3.5, "text-anchor": "end", class: "c-text" }, String(v)));
+  });
+  const xticks = maxOver <= 20 ? [0, 5, 10, 15, 20] : [0, 10, 20, 30, 40, 50];
+  xticks.forEach((t) => {
+    if (t > maxOver) return;
+    svg.appendChild(svgNode("text", { x: xOf(t), y: H - 6, "text-anchor": "middle", class: "c-text" }, String(t)));
+  });
+
+  const pts = [[0, 0]].concat(overs.map((o) => [o.over, o.cumulativeRuns]));
+  const lineD = pts.map(([o, r], i) => (i === 0 ? "M" : "L") + xOf(o).toFixed(1) + " " + yOf(r).toFixed(1)).join(" ");
+  const last = pts[pts.length - 1];
+  const areaD = lineD + " L" + xOf(last[0]).toFixed(1) + " " + baseY.toFixed(1)
+    + " L" + xOf(0).toFixed(1) + " " + baseY.toFixed(1) + " Z";
+  svg.appendChild(svgNode("path", { d: areaD, class: "c-worm-area" }));
+  svg.appendChild(svgNode("path", { d: lineD, class: "c-worm-line" }));
+  pts.slice(1).forEach(([o, r], i) => {
+    const isLast = i === pts.length - 2;
+    svg.appendChild(svgNode("circle", {
+      cx: xOf(o), cy: yOf(r), r: isLast ? 4 : 2.4,
+      class: "c-worm-dot" + (isLast ? " c-worm-dot-last" : ""),
+    }));
+  });
+}
+
+function renderChartsTable(data) {
+  const tbody = $("chartsTable").querySelector("tbody");
+  tbody.replaceChildren(...(data.overs || []).map((o) => {
+    const tr = document.createElement("tr");
+    [o.over, o.runs, o.wickets, o.cumulativeRuns].forEach((v) => {
+      const td = document.createElement("td");
+      td.textContent = String(v);
+      tr.appendChild(td);
+    });
+    return tr;
+  }));
+}
+
+// Re-render charts at the new width when the viewport changes (no animation).
+let chartsResizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(chartsResizeTimer);
+  chartsResizeTimer = setTimeout(() => {
+    if (!state.charts || $("appView").hidden) return;
+    renderManhattan(state.charts);
+    renderWorm(state.charts);
+  }, 150);
+});
 
 function ballClass(ball) {
   if (ball.wicket) return "wicket";

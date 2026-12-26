@@ -23,17 +23,19 @@ public class MatchController {
     private final MatchRepository matchRepository;
     private final BallRepository ballRepository;
     private final ScorecardService scorecardService;
+    private final ChartService chartService;
     private final SimulatorService simulatorService;
     private final CommentaryService commentaryService;
     private final int replayMaxBalls;
 
     public MatchController(MatchRepository matchRepository, BallRepository ballRepository,
-                           ScorecardService scorecardService, SimulatorService simulatorService,
-                           CommentaryService commentaryService,
+                           ScorecardService scorecardService, ChartService chartService,
+                           SimulatorService simulatorService, CommentaryService commentaryService,
                            @Value("${app.replay.max-balls:300}") int replayMaxBalls) {
         this.matchRepository = matchRepository;
         this.ballRepository = ballRepository;
         this.scorecardService = scorecardService;
+        this.chartService = chartService;
         this.simulatorService = simulatorService;
         this.commentaryService = commentaryService;
         this.replayMaxBalls = replayMaxBalls;
@@ -69,6 +71,17 @@ public class MatchController {
         return Map.of(
                 "balls", balls,
                 "scoreboard", scorecardService.scoreboard(matchId, match.getCurrentInnings()));
+    }
+
+    @GetMapping("/{matchId}/charts")
+    public ChartService.Charts charts(@PathVariable String matchId,
+                                      @RequestParam(required = false) Integer innings) {
+        Match match = requireMatch(matchId);
+        int resolved = innings == null ? match.getCurrentInnings() : innings;
+        if (resolved < 1) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "innings must be at least 1");
+        }
+        return chartService.charts(matchId, resolved);
     }
 
     @PostMapping("/{matchId}/simulate")
