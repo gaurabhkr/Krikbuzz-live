@@ -1,35 +1,36 @@
 # Architecture — Krikbuzz Live
 
-> Concise technical design. The full decision log, assumptions, and cost research live in `plan.md`; this file is the reference diagram + rationale for the walkthrough.
+> Concise technical design. The full decision log, assumptions, and cost research live in `plan.md`; this file is the reference diagram + rationale for the walkthrough. Updated 2026-12-26 to match the shipped code.
 
 ## 1. Stack
 
-- **Backend:** Java 21, Spring Boot 4.2.x, Maven.
-- **Data:** PostgreSQL — Docker Compose locally, **Neon** (no-expiry, free) in prod.
-- **Security:** Spring Security + JWT (`jjwt`), BCrypt.
-- **Realtime:** native WebSockets (`TextWebSocketHandler`) — one hub, `broadcast(ball)` abstraction.
-- **Rate/scale hook:** Redis (optional at runtime; in-process now, pub/sub for 2+ instances).
-- **LLM:** Groq primary (verified 10 RPM / 100 RPD) → phrase-bank commentary + quota guard + template fallback.
-- **Frontend:** React (Vite) + Tailwind, mobile-first, served as a static build from Spring Boot (single artifact).
+- **Backend:** Java 21, Spring Boot 4.2.x, Maven. One deployable jar that serves both the REST/WS API and the static frontend.
+- **Data:** PostgreSQL on **Neon** (no-expiry free tier) in prod; **H2 in-memory** (PostgreSQL compatibility mode) by default for zero-setup local dev. Flyway migrations (`V1`–`V4`) run at startup. Switched by env only: `DB_URL` / `DB_USER` / `DB_PASSWORD`.
+- **Security:** Spring Security + JWT (`jjwt`), BCrypt. Roles `FAN` / `ADMIN` enforced server-side.
+- **Realtime:** native WebSockets (`TextWebSocketHandler`) — one hub, `broadcast(ball)` abstraction; replay cap `app.replay.max-balls` (`REPLAY_MAX_BALLS`, default 300).
+- **Rate/scale hook:** in-process today (chat rate limit, prediction locks, hub); Redis pub/sub is the documented path for 2+ instances.
+- **LLM (optional):** OpenAI-compatible client (`LlmClient`, e.g. Groq via `GROQ_API_KEY`). Commentary and Ask are fully functional without a key; deterministic templates are the always-on path.
+- **Frontend:** vanilla JS SPA (`index.html`, `styles.css`, `app.js`, `motion.js` + GSAP via CDN) — no build toolchain, no PWA/service worker; served as static files by Spring Boot from the same jar.
+- **Deploy:** Docker (`Dockerfile`) on Render Web Service; a push to `main` auto-deploys (~4 min).
 
 ## 2. System design (4 layers)
 
 ```
 ┌───────────────────────────────┐
-│ Web client (mobile-first)      │  scoreboard, feed, predictions,
-│ React + WS client + PWA        │  leaderboard, chat, ask
+│ Web client (mobile-first)     │  scoreboard, feed, predictions,
+│ vanilla JS SPA + WS client    │  leaderboard, chat, ask
 └──────────────┬────────────────┘
                │ REST + WS (/ws?matchId=&since=)
 ┌──────────────▼────────────────┐
-│ Spring Boot server             │
-│ ├─ REST controllers            │  auth, matches, balls, preds, chat, ask, simulate
-│ ├─ WebSocket Hub               │  broadcast(ball) — in-process now, Redis later
-│ │   (sessions, replay, ping/pong, cleanup)
-│ ├─ Ball Simulator (single writer, @Scheduled, ~1 ball/3s)
-│ ├─ ScorecardService            │  recomputes from balls (no drift)
-│ ├─ PredictionService           │  lock + score
-│ ├─ ChatService                 │  rate limit + moderation (422)
-│ └─ AI Service                  │  async commentary, grounded ask, usage log
+│ Spring Boot server            │
+│ ├─ REST controllers           │  auth, matches, balls, preds, chat, ask, simulate
+│ ├─ WebSocket Hub              │  broadcast(ball) — in-process now, Redis later
+│ │   (sessions, replay, catch-up, cleanup)
+│ ├─ Ball Simulator (single writer, @Scheduled, 1 ball / 3s)
+│ ├─ ScorecardService           │  recomputes from balls (no drift)
+│ ├─ PredictionService          │  lock + score
+│ ├─ ChatService                │  rate limit + moderation (422)
+│ └─ AI Service                 │  phrase-bank commentary, grounded ask, usage log
 └──────────────┬────────────────┘
                │
 ┌──────────────▼────────────────┐
@@ -38,13 +39,14 @@
 └───────────────────────────────┘
 ```
 
-**Pipeline:** Simulator → persist (assign seq) → broadcast via Hub → fans. Reconnect: client sends `since` → Hub replays `(since, S]` → live.
+**Pipeline:** Simulator → persist (assign per-match `seq`) → broadcast via Hub → fans. Reconnect: client sends `since` → Hub replays `(since, S]` (capped to the latest 300 balls) → live.
 
 ## 3. Data model (summary; exact columns in `plan.md` §5)
 
 - `users(id, email uniq, password_hash, name, role, created_at)`
 - `matches(id, status, current_innings, created_at)`
 - `balls(id, match_id, seq uniq per match, innings, over, ball_in_over, type, runs_off_bat, extras, total_runs, wicket, wicket_type, batter, bowler, created_at)` — index `(match_id, seq)`.
+  - `seq` is monotonic per match **across innings** (1, 2, 3, …) — it is the replay cursor and is never reset. `id` is the DB key. Cricket numbering (`innings`, `over`, `ball_in_over`) resets each innings.
 - `predictions(id, user_id, match_id, innings, over, bucket, created_at)` — unique `(user_id, match_id, innings, over)`.
 - `messages(id, user_id, match_id, text, status, created_at)`
 - `ai_usage_log(id, endpoint, model, prompt_tokens, completion_tokens, latency_ms, created_at)`
@@ -63,26 +65,30 @@ Over = 6 legal balls. Innings = 20 overs or 10 wickets. Auto-next innings in sam
 
 ## 5. Reconnect replay algorithm (exact)
 
-1. Client connects with `since = lastSeq`.
+1. Client connects to `/ws?matchId=demo&since=lastSeq`.
 2. Server snapshots current max `S`.
-3. Server sends all balls with `since < seq <= S` (backlog), in order.
-4. Server subscribes; live pushes only for `seq > S`.
-5. Client drops any `seq <= lastSeen` (idempotent).
+3. Backlog = balls with `since < seq <= S`, oldest first, **capped to the most recent `app.replay.max-balls`** (default 300, env `REPLAY_MAX_BALLS`): `effectiveSince = max(since, S - cap)`. A first-time visitor (`since=0`) therefore gets the latest 300 balls, not the whole history. `GET /api/matches/demo/balls?since=` applies the same cap.
+4. Server subscribes the socket, sets `lastSeq = S`; live pushes go only to `seq > S`.
+5. Catch-up loop closes the snapshot→subscribe gap: any ball with `seq > S` not yet sent is sent under the same lock as live broadcasts (`sendIfNewer` dedupes). No gaps, no duplicates.
+6. Client drops any `seq <= lastSeen` (idempotent) and caps the rendered feed at 50 rows.
 
-## 6. AI design (within verified free-tier limits)
+## 6. AI design (best-effort, grounded, never blocks the feed)
 
-- **Commentary:** **phrase-bank** — LLM generates a library at startup; balls assembled locally from the bank (~zero calls/ball, still AI-authored). Bounded live flavor calls when quota allows; template fallback; never waits.
-- **Ask (grounded pipeline):** classify intent → compute from DB → LLM formats only → verify numbers → log. Refuse what data can't answer.
-- **Moderation:** regex blocklist fast-path → 422; LLM classify second stage.
-- **Quota guard:** auto-falls back at ~80% usage; everything logged to `ai_usage_log`.
+- **Commentary:** deterministic **phrase bank** — one line per ball assembled locally from the ball's data (zero API calls per ball). An `LlmClient` enrichment hook exists but is not wired at startup; templates are the live path.
+- **Ask (grounded pipeline):** classify intent → compute facts from DB → if an LLM key is configured, the LLM only formats those facts (number check against facts; mismatch → template) → template fallback. Unanswerable questions get a scripted refusal (200) rather than an invented number.
+- **Moderation:** regex blocklist fast-path → HTTP 422, blocked messages are not persisted. LLM second-stage classification is not wired yet (stage 1 only).
+- **Usage / failure handling:** each LLM call is logged to `ai_usage_log`; `LlmClient` returns `null` on error/quota/network so callers fall back to templates. There is no explicit %-of-quota guard yet.
 
 ## 7. Key decisions (why)
 
 | Decision | Why |
 |---|---|
 | Neon Postgres over Render Postgres | Render free Postgres expires after 30 days (live link needed until 31 Jan); Neon has no expiry |
-| Phrase-bank commentary over per-ball LLM | Verified free limits (10 RPM/100 RPD) make per-ball calls impossible |
-| Single-writer simulator + `seq` spine | Guarantees no gaps/order inversion; replay keys off seq |
+| Vanilla JS SPA over a React/Vite build | No toolchain, single jar, faster iteration before submission; React is a post-hackathon option (`decision.md` P1) |
+| H2 (PostgreSQL mode) default + Neon via env | Zero-setup local dev/tests; prod uses the same Flyway migrations and JPA code unchanged |
+| Phrase-bank commentary over per-ball LLM | Verified free limits (10 RPM/100 RPD) make per-ball calls impossible; a key-less deployment still works |
+| Single-writer simulator + `seq` spine | Guarantees no gaps/order inversion; replay keys off seq; monotonic across innings so `since=` never goes backwards |
+| Replay cap (`REPLAY_MAX_BALLS`, default 300) | Bounded replay payload + memory for a match that runs forever; old balls stay in DB for scorecard/Ask |
 | DB unique constraint for predictions | No doubles even under race |
 | Recompute scorecard from balls | No drift; correct overs/RR |
 | Hub behind `broadcast(ball)` | Honest scale story: Redis pub/sub for 2+ instances |
@@ -90,3 +96,9 @@ Over = 6 legal balls. Innings = 20 overs or 10 wickets. Auto-next innings in sam
 ## 8. Scale / "what breaks at 100k fans"
 
 Order: single-instance hub (socket memory) → DB write throughput → LLM limits. Path: Redis pub/sub fan-out, read replicas, horizontal instances behind a load balancer.
+
+## 9. Deployment & configuration
+
+- **Render Web Service** built from the repo `Dockerfile`; health check `/api/health`; push to `main` auto-deploys.
+- **Env vars:** `DB_URL`, `DB_USER`, `DB_PASSWORD` (Neon), `JWT_SECRET` (≥ 32 bytes, prod-only), optional `REPLAY_MAX_BALLS` (default 300), optional `GROQ_API_KEY` (AI; absent → templates).
+- Simulator runs in-process (`@Scheduled`, 3s); with multiple instances it would need leader election / Redis — single instance by design.

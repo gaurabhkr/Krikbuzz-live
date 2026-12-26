@@ -73,7 +73,9 @@ concat (absolute method paths don't exist → `/api/me` in its own controller).
 
 ## Phase G — Docs + Deploy (next)
 
+- [ ] **REMINDER (after ALL code changes are finished): create a fresh Neon database and update Render's `DB_URL`, `DB_USER`, `DB_PASSWORD` to point at it, then redeploy/restart — so the live DB starts clean (fixed feed + replay cap, no old broken-state rows).**
 - [ ] README.md + ARCHITECTURE.md final; SECURITY.md posture
+  - [x] ARCHITECTURE.md updated 2026-12-26 (vanilla SPA, H2/Neon, replay cap, AI fallback, deployment/env section)
 - [ ] Deploy: Render Web Service + Neon Postgres + keep-awake ping (needs creds)
 - [ ] Full contract suite vs live URL from incognito; no-secrets history check
 - [ ] Walkthrough rehearsal; UI polish loop with hallmark after mandatory green
