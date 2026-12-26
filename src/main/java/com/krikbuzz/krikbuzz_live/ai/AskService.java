@@ -48,6 +48,11 @@ public class AskService {
         if ("unanswerable".equals(intent)) {
             return Map.of("answer", REFUSAL);
         }
+        if ("last_over".equals(intent)
+                && scorecardService.scoreboard(match.getId(), match.getCurrentInnings()).overNumber() <= 1) {
+            // No completed over exists yet in this innings.
+            return Map.of("answer", REFUSAL);
+        }
 
         Map<String, Object> facts = compute(match, intent);
         String answer = format(intent, facts);
@@ -56,11 +61,11 @@ public class AskService {
 
     private String classify(String question) {
         String q = question.toLowerCase(Locale.ROOT);
-        if (q.contains("score") || q.contains("run") || q.contains("total") || q.contains("wicket")) {
-            return "scoreboard";
-        }
         if (q.contains("last over") || q.contains("previous over")) {
             return "last_over";
+        }
+        if (q.contains("score") || q.contains("run") || q.contains("total") || q.contains("wicket")) {
+            return "scoreboard";
         }
         if (q.contains("predict") || q.contains("leaderboard") || q.contains("leader board")
                 || q.contains("top")) {

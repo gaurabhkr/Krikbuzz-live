@@ -68,6 +68,18 @@ class SimulatorServiceTest {
     }
 
     @Test
+    void tickPersistsOneBall() {
+        int base = ballRepository.findTopByMatchIdOrderBySeqDesc("demo")
+                .map(Ball::getSeq).orElse(0);
+
+        simulatorService.tick();
+
+        Ball latest = ballRepository.findTopByMatchIdOrderBySeqDesc("demo").orElseThrow();
+        assertThat(latest.getSeq()).isEqualTo(base + 1);
+        assertThat(latest.getMatchId()).isEqualTo("demo");
+    }
+
+    @Test
     void matchExists() {
         assertThat(matchRepository.findById("demo")).isPresent();
     }

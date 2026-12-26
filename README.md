@@ -1,0 +1,419 @@
+# Krikbuzz Live ⚡
+
+A full live-cricket platform: ball-by-ball simulator, realtime WebSocket scoreboard, fan predictions with a live leaderboard, realtime moderated chat, and grounded AI commentary + "Ask the match" — all in one Spring Boot jar.
+
+> **Status:** Phases A–F complete (auth, live engine, realtime hub, predictions/chat, AI, frontend) + UI polish + realtime chat broadcast. **Phase G** (docs, deploy, live verification) in progress.
+
+---
+
+## Table of contents
+
+- [Overview](#overview)
+- [Features](#features)
+- [System architecture](#system-architecture)
+- [Realtime data flow](#realtime-data-flow)
+- [Reconnect replay](#reconnect-replay)
+- [Data model](#data-model)
+- [Tech stack](#tech-stack)
+- [Quickstart (local dev)](#quickstart-local-dev)
+- [Test logins](#test-logins)
+- [Configuration](#configuration)
+- [API reference](#api-reference)
+- [WebSocket protocol](#websocket-protocol)
+- [How features work](#how-features-work)
+- [Deployment (Render + Neon)](#deployment-render--neon)
+- [Security](#security)
+- [Documentation](#documentation)
+
+---
+
+## Overview
+
+The app simulates a live T20-style match (`demo`) that produces a ball every ~3 seconds, fans the delivery out over WebSockets, and lets fans:
+
+- watch the live scorecard + ball-by-ball feed (with one AI commentary line per ball),
+- predict the runs bucket for each over and climb a live leaderboard,
+- chat in realtime (rate-limited + moderated),
+- ask questions about the match in natural language — answered only from grounded data.
+
+The demo match self-heals: if it's missing on boot it's re-seeded, innings rotate at 20 overs / 10 wickets, and the scorecard is always recomputed from stored balls (never drifted).
+
+---
+
+## Features
+
+| # | Feature | How it works |
+|---|---------|--------------|
+| M1 | Auth & roles | Signup/login with JWT; roles `fan` / `admin` enforced server-side. Admin-only `POST /api/matches/{id}/simulate`. |
+| M2 | Live scorecard | Every delivery stored with a monotonic `seq`; runs, wickets, **legal** overs and run rate recomputed from balls. |
+| M3 | Realtime feed | WebSocket fan-out <1s per ball; reconnect replays missed balls in order via `since`. |
+| M4 | Predictions | Pick a runs bucket (`0–5 / 6–10 / 11+`) per over; locked when the over starts; 10 pts exact / 3 pts adjacent; live leaderboard. |
+| M5 | Fan chat | Realtime broadcast over the same socket; rate limit 5 msgs/10s (429); moderation blocks abuse with **422** (not persisted). |
+| M6 | AI | One commentary line per ball (phrase-bank + optional LLM enrichment, never blocking the feed); grounded "Ask the match" that never invents numbers. |
+| M7 | Quality | Mobile-responsive UI; visible loading/empty/error states; keyboard + screen-reader basics. |
+
+---
+
+## System architecture
+
+![System diagram](docs/system-diagram.svg)
+
+```mermaid
+flowchart TD
+    subgraph Clients
+        B["Browser SPA<br/>(vanilla JS, static)"]
+    end
+
+    subgraph App["Spring Boot (single jar)"]
+        REST["REST Controllers<br/>/api/**"]
+        WS["WebSocket Hub<br/>/ws?since=&lt;lastSeq&gt;"]
+        SIM["SimulatorService<br/>(single writer, ~1 ball/3s)"]
+        SVC["Services<br/>Scorecard · Prediction · Chat"]
+        AI["AI layer<br/>Commentary · grounded Ask · usage log"]
+    end
+
+    subgraph Data
+        DB[("Neon PostgreSQL<br/>(Flyway migrations)")]
+        LLM["Groq LLM<br/>(optional, GROQ_API_KEY)"]
+    end
+
+    B <-->|"HTTPS REST"| REST
+    B <-->|"WebSocket"| WS
+    SIM -->|"persist + seq"| DB
+    SIM --> WS
+    REST --> SVC
+    SVC --> DB
+    AI --> DB
+    AI -.->|"API key only"| LLM
+```
+
+**Key idea:** the simulator is the **single writer** of balls. It persists a ball (assigning the next `seq`), then hands it to the WebSocket hub, which broadcasts the **same** commentary line to every subscriber. All other features read from the same store, so nothing drifts.
+
+---
+
+## Realtime data flow
+
+### Ball broadcast
+
+```mermaid
+sequenceDiagram
+    participant T as Scheduler / Admin
+    participant SIM as SimulatorService
+    participant DB as Database
+    participant H as WebSocket Hub
+    participant C as Fans (N clients)
+
+    T->>SIM: tick() every ~3s (or /simulate)
+    SIM->>DB: insert ball (seq = max+1)
+    SIM->>H: broadcast(ball)
+    H->>H: commentary = line(ball)  (one line for all)
+    loop each session
+        H-->>C: ball frame (seq > lastSeq)
+    end
+```
+
+### Chat broadcast
+
+```mermaid
+sequenceDiagram
+    participant A as Fan A (sender)
+    participant S as Spring Boot
+    participant B as Fan B (subscriber)
+
+    A->>S: POST /api/matches/demo/chat {text}
+    S->>S: rate-limit (429) + moderation (422)
+    S->>S: persist message
+    S-->>A: WS chat frame (echo)
+    S-->>B: WS chat frame (instant, no reload)
+```
+
+---
+
+## Reconnect replay
+
+```mermaid
+sequenceDiagram
+    participant C as Client (lastSeq = 5)
+    participant H as WebSocket Hub
+    participant DB as Database
+
+    C->>H: connect /ws?matchId=demo&since=5
+    H->>DB: snapshot S = max seq
+    H->>DB: backlog (since, S] in order
+    DB-->>H: balls seq 6..S
+    H-->>C: replay frames 6..S (ordered)
+    H-->>C: live frames seq > S
+```
+
+The client is idempotent by seq: any frame with `seq <= lastSeen` is dropped, so duplicates are harmless.
+
+---
+
+## Data model
+
+```mermaid
+erDiagram
+    USERS ||--o{ PREDICTIONS : makes
+    USERS ||--o{ MESSAGES : sends
+    USERS ||--o{ AI_USAGE_LOG : triggers
+    MATCHES ||--o{ BALLS : contains
+    MATCHES ||--o{ PREDICTIONS : has
+    MATCHES ||--o{ MESSAGES : has
+
+    USERS {
+        int id PK
+        string email UK
+        string password_hash
+        string name
+        string role
+    }
+    MATCHES {
+        string id PK
+        string status
+        int current_innings
+    }
+    BALLS {
+        int id PK
+        string match_id FK
+        int seq
+        int innings
+        int over
+        int ball_in_over
+        string type
+        int runs_off_bat
+        int extras
+        int total_runs
+        boolean wicket
+        string wicket_type
+        string batter
+        string bowler
+    }
+    PREDICTIONS {
+        int id PK
+        int user_id FK
+        string match_id FK
+        int innings
+        int over
+        int bucket
+        int points
+    }
+    MESSAGES {
+        int id PK
+        int user_id FK
+        string match_id FK
+        string text
+        string status
+    }
+    AI_USAGE_LOG {
+        int id PK
+        string endpoint
+        string model
+        int prompt_tokens
+        int completion_tokens
+        int latency_ms
+    }
+```
+
+`balls` has a unique index on `(match_id, seq)` and `predictions` on `(user_id, match_id, innings, over)` — both enforce the no-duplicates guarantees at the DB level.
+
+---
+
+## Tech stack
+
+| Layer | Technology |
+|-------|-----------|
+| Language | Java 21 |
+| Framework | Spring Boot 4.2.x, Spring WebMVC, Spring Security, Spring Data JPA, Spring WebSocket |
+| Auth | JWT (`jjwt` 0.12.6), BCrypt |
+| DB | H2 (in-memory, PostgreSQL mode) locally · Neon/Postgres in prod, Flyway migrations |
+| Realtime | native WebSockets (single hub: replay + live fan-out) |
+| AI | optional OpenAI-compatible LLM client (Groq); phrase-bank + grounded pipeline |
+| Frontend | vanilla JS SPA (no toolchain) served as static resources from the same jar |
+
+---
+
+## Quickstart (local dev)
+
+Prerequisites: **Java 21** and Maven (or use the included `mvnw` wrapper).
+
+```bash
+# 1. Run (uses H2 in-memory; no DB setup needed)
+./mvnw spring-boot:run
+# Windows: mvnw.cmd spring-boot:run
+```
+
+Wait for `Started KrikbuzzLiveApplication` log line, then open:
+
+- App: <http://localhost:8080/>
+- Health: <http://localhost:8080/api/health>
+
+Run the tests:
+
+```bash
+./mvnw test
+```
+
+---
+
+## Test logins (seeded on first boot)
+
+| Role | Email | Password |
+|------|-------|----------|
+| Admin | `admin@krikbuzz.dev` | `adminpass123` |
+| Fan | `fan@krikbuzz.dev` | `fanpass123` |
+| Fan | `fan2@krikbuzz.dev` | `fanpass123` |
+| Fan | `fan3@krikbuzz.dev` | `fanpass123` |
+
+Any new signup is a `fan`. Admin-only `/simulate` lets you force a wicket or six on demand.
+
+---
+
+## Configuration
+
+All env vars are optional — sensible local dev defaults exist. Copy `.env.example` → `.env` locally, or set these in your host / deploy platform.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `PORT` | `8080` | Server port (Render injects `PORT`) |
+| `DB_URL` | H2 memory | JDBC URL — set to your Neon/Postgres string in prod |
+| `DB_USER` / `DB_PASSWORD` | H2 defaults | DB credentials |
+| `JWT_SECRET` | dev-only value | JWT signing secret — **must** be ≥32 bytes and overridden in prod |
+| `JWT_EXPIRATION_MS` | `86400000` | Token lifetime in ms (24h) |
+| `GROQ_API_KEY` | *(empty)* | Enables LLM phrasing for commentary/Ask; fallback templates otherwise |
+| `AI_BASE_URL` / `AI_MODEL` | Groq / llama-3.3-70b | LLM provider endpoint/model |
+
+**Never commit real secrets.** `.env` is gitignored; only `.env.example` is tracked.
+
+---
+
+## API reference
+
+All endpoints live under `/api`. Uniform error contract: `{"error":"message"}` with 400 / 401 / 403 / 404 / 409 / 422.
+
+| Method & Path | Auth | Description |
+|---------------|------|-------------|
+| `POST /api/auth/signup` | — | `{email, password, name}` → `{token, user}` |
+| `POST /api/auth/login` | — | `{email, password}` → `{token, user}` |
+| `GET /api/me` | Bearer | Current user |
+| `GET /api/matches` | — | List matches |
+| `GET /api/matches/{id}` | — | Match + scorecard summary |
+| `GET /api/matches/{id}/balls?since=N` | — | Balls with seq > N |
+| `POST /api/matches/{id}/simulate` | Admin | `{"force":"wicket"|"six"|null}` |
+| `POST /api/matches/{id}/predictions` | Bearer | `{innings, over, bucket}` (bucket 0–2) |
+| `GET /api/matches/{id}/leaderboard` | — | Live leaderboard |
+| `POST /api/matches/{id}/chat` | Bearer | `{text}` (rate limited, moderated) |
+| `GET /api/matches/{id}/messages` | — | Recent chat messages |
+| `POST /api/matches/{id}/ask` | Bearer | `{question}` — grounded match Q&A |
+
+### Examples
+
+```bash
+# Login
+curl -X POST localhost:8080/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"fan@krikbuzz.dev","password":"fanpass123"}'
+# → {"token":"eyJ...","user":{...}}
+
+# Predict over 3 (bucket 1 = 6-10 runs)
+curl -X POST localhost:8080/api/matches/demo/predictions \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"innings":1,"over":3,"bucket":1}'
+
+# Chat
+curl -X POST localhost:8080/api/matches/demo/chat \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"text":"go team!"}'
+
+# Ask the match
+curl -X POST localhost:8080/api/matches/demo/ask \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"question":"Who is the top scorer?"}'
+```
+
+---
+
+## WebSocket protocol
+
+```
+ws://<host>/ws?matchId=demo&since=<lastSeq>
+```
+
+On connect the server sends:
+
+1. Backlog: every ball with `since < seq <= S` (S = max seq at connect), in order.
+2. Live frames: pushed as balls are produced, only for `seq > S`.
+
+Ball frames carry the ball JSON with a `commentary` field. Chat messages arrive as:
+
+```json
+{"type":"chat","message":{...}}
+```
+
+---
+
+## How features work
+
+### Predictions
+
+- Buckets: `0` = 0–5 runs, `1` = 6–10, `2` = 11+.
+- Locked when the over's **first legal ball** is persisted → `409` if too late.
+- Duplicate prediction for the same (user, match, innings, over) → `409` (DB unique).
+- Scoring: 10 pts exact bucket, 3 pts adjacent. Leaderboard accumulates across innings.
+
+### Chat moderation
+
+- Rate limit: 5 messages / 10s per user → `429`.
+- Regex blocklist fast-path → `422` and **not persisted**.
+- Optional LLM second-stage moderation when `GROQ_API_KEY` is set.
+
+### AI (commentary + Ask)
+
+- **Commentary:** a phrase-bank assembled locally (near-zero LLM calls); balls are annotated with one line at broadcast time. Template fallback always works; with a Groq key, select calls are enriched and logged.
+- **Ask the match (grounded):** intent classify → compute from DB → (LLM formats only) → number verification → log to `ai_usage_log`. It refuses anything the data can't answer — it never invents numbers.
+
+---
+
+## Deployment (Render + Neon)
+
+Production uses:
+
+- **Render** free Web Service (Docker deploy, `PORT` injected)
+- **Neon** free Postgres (no expiry — required to keep the live link up through 31 Jan); Flyway migrates the schema on first boot
+
+Set these env vars in the Render service (see `render.yaml` for the full template):
+
+```
+JWT_SECRET=<strong random ≥32 bytes>
+DB_URL=jdbc:postgresql://<neon-host>/<db>?sslmode=require
+DB_USER=<neon-user>
+DB_PASSWORD=<neon-password>
+GROQ_API_KEY=<optional>
+```
+
+A keep-awake ping (e.g. cron-job.org hitting `/api/health` every 14 min) prevents Render's free-tier sleep.
+
+---
+
+## Security
+
+- Passwords hashed with BCrypt; JWT signed with an env-provided secret (never committed).
+- Roles enforced server-side; admin-only endpoints never rely on the UI.
+- Uniform error contract; input validation on auth/chat/ask.
+- No secrets in git history (`.env` ignored, `.env.example` only). See `SECURITY.md` for the full posture and how to report vulnerabilities.
+
+---
+
+## Documentation
+
+| File | What it's for |
+|------|---------------|
+| `README.md` | You are here |
+| `ARCHITECTURE.md` | Deep-dive system design, data model, replay algorithm, scale story |
+| `SECURITY.md` | Security posture & vulnerability reporting |
+| `plan.md` | Full plan, cost research, decisions |
+| `decision.md` | Running decision log (D1–D12) |
+| `tasks.md` | Progress tracker + bug ledger (BUG-001..007) |
+| `spec.md`, `DESIGN.md`, `ALL_DOCS.md` | Brief & design reference |

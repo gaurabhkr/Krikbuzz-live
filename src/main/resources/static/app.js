@@ -12,6 +12,8 @@ const state = {
   user: null,
   lastSeq: parseInt(localStorage.getItem(LS_SEQ) || "0", 10),
   ws: null,
+  reconnectTimer: null,
+  currentInnings: 1,
 };
 
 /* ---------- small helpers ---------- */
@@ -44,6 +46,14 @@ function showAppView() {
   $("authView").hidden = true;
   $("appView").hidden = false;
 }
+function clearSession() {
+  state.token = null;
+  state.user = null;
+  localStorage.removeItem(LS_TOKEN);
+  closeWs();
+  renderAuthArea();
+  showAuthView();
+}
 function renderAuthArea() {
   const el = $("authArea");
   if (!state.token) {
@@ -54,14 +64,7 @@ function renderAuthArea() {
   btn.type = "button";
   btn.className = "link-btn";
   btn.textContent = "Sign out" + (state.user ? " (" + state.user.email + ")" : "");
-  btn.onclick = () => {
-    state.token = null;
-    state.user = null;
-    localStorage.removeItem(LS_TOKEN);
-    closeWs();
-    renderAuthArea();
-    showAuthView();
-  };
+  btn.onclick = () => clearSession();
   el.replaceChildren(btn);
 }
 
@@ -102,7 +105,13 @@ async function initApp() {
   try {
     state.user = await api("/me");
     if (state.user.role === "ADMIN") $("adminSimulate").hidden = false;
-  } catch { /* keep cached */ }
+  } catch (err) {
+    if (err.status === 401) {
+      clearSession();
+      return;
+    }
+    /* keep cached */
+  }
   renderAuthArea();
   loadOverSelect();
   // Catch-up first (REST), then connect WS for live frames only.
@@ -134,8 +143,13 @@ async function refreshScoreboard() {
     // Overs label computed from parts (record methods aren't serialized).
     $("scoreOvers").textContent = (sb.overNumber - 1) + "." + sb.ballInOver;
     $("scoreRR").textContent = Number(sb.runRate).toFixed(2);
-    // Predictions are for upcoming overs.
+    // Predictions are for the current innings' upcoming overs.
+    state.currentInnings = match.currentInnings || 1;
     const overSelect = $("predOver");
+    if (overSelect.dataset.innings !== String(state.currentInnings)) {
+      overSelect.dataset.innings = String(state.currentInnings);
+      overSelect.replaceChildren();
+    }
     if (overSelect.options.length === 0) {
       for (let o = sb.overNumber; o <= 20; o++) {
         const opt = document.createElement("option");
@@ -143,6 +157,7 @@ async function refreshScoreboard() {
         opt.textContent = "Over " + o;
         overSelect.appendChild(opt);
       }
+      overSelect.value = String(sb.overNumber);
     }
   } catch (err) {
     $("scoreRuns").textContent = "–";
@@ -181,6 +196,7 @@ function appendFeed(ball, opts = {}) {
 
 /* ---------- WebSocket ---------- */
 function connectWs() {
+  if (!state.token) return;
   closeWs();
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(proto + "//" + location.host + "/ws?matchId=" + MATCH + "&since=" + state.lastSeq);
@@ -199,10 +215,20 @@ function connectWs() {
       }
     } catch { /* ignore malformed */ }
   };
-  ws.onclose = () => { badge.textContent = "reconnecting…"; badge.className = "connection offline"; setTimeout(connectWs, 2000); };
+  ws.onclose = () => {
+    if (state.ws !== ws) return;
+    badge.textContent = "reconnecting…";
+    badge.className = "connection offline";
+    if (state.token) {
+      clearTimeout(state.reconnectTimer);
+      state.reconnectTimer = setTimeout(connectWs, 2000);
+    }
+  };
   ws.onerror = () => ws.close();
 }
 function closeWs() {
+  clearTimeout(state.reconnectTimer);
+  state.reconnectTimer = null;
   if (state.ws) { state.ws.onclose = null; state.ws.close(); state.ws = null; }
 }
 
@@ -213,7 +239,7 @@ $("predictionForm").addEventListener("submit", async (e) => {
   try {
     await api("/matches/" + MATCH + "/predictions", {
       method: "POST",
-      body: JSON.stringify({ innings: 1, over: parseInt($("predOver").value, 10), bucket: parseInt(bucket, 10) }),
+      body: JSON.stringify({ innings: state.currentInnings, over: parseInt($("predOver").value, 10), bucket: parseInt(bucket, 10) }),
     });
     setMessage($("predictionMessage"), "Prediction saved!", "message");
     refreshLeaderboard();
@@ -226,13 +252,16 @@ async function refreshLeaderboard() {
   try {
     const rows = await api("/matches/" + MATCH + "/leaderboard");
     const ol = $("leaderboard");
+    setMessage($("leaderboardError"), "", "");
     if (!rows.length) { ol.replaceChildren(emptyItem("No predictions yet.")); return; }
     ol.replaceChildren(...rows.slice(0, 10).map((r) => {
       const li = document.createElement("li");
       li.textContent = "User #" + r.userId + " — " + r.points + " pts";
       return li;
     }));
-  } catch { /* keep */ }
+  } catch (err) {
+    setMessage($("leaderboardError"), "Leaderboard unavailable: " + err.message, "error");
+  }
 }
 
 /* ---------- ask ---------- */
@@ -264,6 +293,7 @@ async function refreshChat() {
   try {
     const messages = await api("/matches/" + MATCH + "/messages");
     const ul = $("chat");
+    setMessage($("chatError"), "", "");
     if (!messages.length) { ul.replaceChildren(emptyItem("No messages yet.")); return; }
     ul.replaceChildren(...messages.map((m) => {
       const li = document.createElement("li");
@@ -273,7 +303,9 @@ async function refreshChat() {
       li.append(meta, m.text);
       return li;
     }));
-  } catch { /* keep */ }
+  } catch (err) {
+    setMessage($("chatError"), "Chat unavailable: " + err.message, "error");
+  }
 }
 
 $("chatForm").addEventListener("submit", async (e) => {

@@ -92,6 +92,23 @@ class MatchApiTest {
     }
 
     @Test
+    void badQueryParamIs400() throws Exception {
+        mvc.perform(get("/api/matches/demo/balls").param("since", "abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("invalid value for since"));
+    }
+
+    @Test
+    void malformedRequestBodyIs400() throws Exception {
+        mvc.perform(post("/api/matches/demo/simulate")
+                        .header("Authorization", "Bearer " + adminToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{not valid json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("malformed request body"));
+    }
+
+    @Test
     void simulateUnknownMatchIs404() throws Exception {
         mvc.perform(post("/api/matches/nope/simulate")
                         .header("Authorization", "Bearer " + adminToken())

@@ -16,7 +16,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * The single writer for ball events (plan.md §5). Produces one ball per tick,
@@ -45,12 +47,15 @@ public class SimulatorService {
     private final BallRepository ballRepository;
     private final MatchRepository matchRepository;
     private final LiveMatchWsHandler hub;
+    private final TransactionTemplate transactionTemplate;
     private final Random random = new Random();
 
-    public SimulatorService(BallRepository ballRepository, MatchRepository matchRepository, LiveMatchWsHandler hub) {
+    public SimulatorService(BallRepository ballRepository, MatchRepository matchRepository,
+                            LiveMatchWsHandler hub, PlatformTransactionManager transactionManager) {
         this.ballRepository = ballRepository;
         this.matchRepository = matchRepository;
         this.hub = hub;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     public enum Force {
@@ -68,7 +73,11 @@ public class SimulatorService {
 
     @Scheduled(fixedDelayString = "${app.simulator.fixed-delay-ms:3000}")
     public synchronized void tick() {
-        produce(null);
+        // Self-invocation of produce() would bypass its @Transactional proxy;
+        // run the scheduled write inside an explicit transaction so it is atomic.
+        transactionTemplate.executeWithoutResult(status -> {
+            produce(null);
+        });
     }
 
     /** Produces and persists one ball. Force is optional (admin simulate). */

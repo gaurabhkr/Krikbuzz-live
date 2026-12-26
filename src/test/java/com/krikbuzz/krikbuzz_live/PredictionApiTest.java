@@ -125,6 +125,17 @@ class PredictionApiTest {
     }
 
     @Test
+    void missingPredictionFieldsIs400() throws Exception {
+        String token = signupAndToken("pred6@example.com");
+        mvc.perform(post("/api/matches/demo/predictions")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("malformed request body"));
+    }
+
+    @Test
     void invalidBucketIs400() throws Exception {
         String token = signupAndToken("pred3@example.com");
         mvc.perform(post("/api/matches/demo/predictions")

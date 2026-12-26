@@ -77,6 +77,29 @@ public class LiveMatchWsHandler extends TextWebSocketHandler {
         session.getAttributes().put(ATTR_MATCH, matchId);
         session.getAttributes().put(ATTR_LAST_SEQ, snapshot);
         sessionsByMatch.computeIfAbsent(matchId, k -> ConcurrentHashMap.newKeySet()).add(session);
+
+        // 4. Catch up balls produced between the snapshot and the subscription:
+        // broadcasts may already have delivered them (sendIfNewer dedupes), but
+        // any that slipped past are sent here so no ball is ever missed.
+        while (true) {
+            Object lastSeq = session.getAttributes().get(ATTR_LAST_SEQ);
+            if (!(lastSeq instanceof Integer last)) {
+                break;
+            }
+            List<Ball> catchUp = ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(matchId, last);
+            if (catchUp.isEmpty()) {
+                break;
+            }
+            for (Ball ball : catchUp) {
+                if (ball.getSeq() <= snapshot) {
+                    continue;
+                }
+                ball.setCommentary(commentaryService.line(ball));
+                if (!sendIfNewer(session, ball)) {
+                    return;
+                }
+            }
+        }
     }
 
     /** Called by the simulator after a ball is persisted. Never throws outward. */
@@ -88,20 +111,8 @@ public class LiveMatchWsHandler extends TextWebSocketHandler {
         // One commentary per ball — everyone must see the same line.
         ball.setCommentary(commentaryService.line(ball));
         for (WebSocketSession session : sessions) {
-            Object lastSeq = session.getAttributes().get(ATTR_LAST_SEQ);
-            if (lastSeq instanceof Integer last && ball.getSeq() > last) {
-                try {
-                    send(session, ball);
-                    session.getAttributes().put(ATTR_LAST_SEQ, ball.getSeq());
-                } catch (Exception e) {
-                    // A slow/dead socket must never slow the feed; close on failure.
-                    try {
-                        session.close(CloseStatus.SERVER_ERROR);
-                    } catch (IOException ignored) {
-                        // ignore
-                    }
-                }
-            }
+            // Dedupes against catch-up replay; a slow/dead socket is closed on failure.
+            sendIfNewer(session, ball);
         }
     }
 
@@ -151,6 +162,34 @@ public class LiveMatchWsHandler extends TextWebSocketHandler {
 
     private void send(WebSocketSession session, Object payload) throws IOException {
         session.sendMessage(new TextMessage(jsonMapper.writeValueAsString(payload)));
+    }
+
+    /**
+     * Sends the ball only if the session has not seen that seq yet. The
+     * synchronized block serializes catch-up replay against live broadcasts so
+     * frames stay in seq order and are never sent twice. Returns false when the
+     * socket failed and was closed.
+     */
+    private boolean sendIfNewer(WebSocketSession session, Ball ball) {
+        synchronized (session) {
+            Object lastSeq = session.getAttributes().get(ATTR_LAST_SEQ);
+            if (!(lastSeq instanceof Integer last) || ball.getSeq() <= last) {
+                return true;
+            }
+            try {
+                send(session, ball);
+                session.getAttributes().put(ATTR_LAST_SEQ, ball.getSeq());
+                return true;
+            } catch (Exception e) {
+                // A slow/dead socket must never slow the feed; close on failure.
+                try {
+                    session.close(CloseStatus.SERVER_ERROR);
+                } catch (IOException ignored) {
+                    // ignore
+                }
+                return false;
+            }
+        }
     }
 
     private static Map<String, String> parseQuery(URI uri) {

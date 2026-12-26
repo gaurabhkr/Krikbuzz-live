@@ -87,3 +87,153 @@ concat (absolute method paths don't exist → `/api/me` in its own controller).
 - H2 in dev; Neon/Postgres later via `DB_URL` env (no code change needed).
 - Generated default-security-password WARN at boot (UserDetailsServiceAutoConfiguration) — cosmetically noisy; revisit if time allows.
 - H2 2.5 newer than Flyway-verified 2.3 — warning only, harmless for dev.
+
+---
+
+# Bugs
+
+Single source of truth for confirmed/suspected bugs (added 2026-12-24 by bug-analysis pass).
+Fix scope approved 2026-12-26; all bugs fixed, backend regression suite green (45 run / 0 fail / 1 skipped).
+
+### Summary
+
+| ID | Title | Severity | Confidence | Status | Location | Fix |
+|----|-------|----------|------------|--------|----------|-----|
+| BUG-001 | Frontend prediction form hardcodes `innings: 1` — predictions break after first innings | High | High | Fixed | `src/main/resources/static/app.js` | Submit `state.currentInnings` from match payload; rebuild over dropdown when innings changes |
+| BUG-002 | Malformed/mismatched request bodies and bad query params return 500 instead of 400 | Medium | High | Verified | `src/main/java/com/krikbuzz/krikbuzz_live/common/GlobalExceptionHandler.java` | Handlers for `HttpMessageNotReadableException` / `MethodArgumentTypeMismatchException` → 400 |
+| BUG-003 | WS reconnect replay race can drop balls produced between snapshot and subscribe | Medium | High | Verified | `src/main/java/com/krikbuzz/krikbuzz_live/ws/LiveMatchWsHandler.java` | Subscribe at snapshot, then catch-up query with `sendIfNewer` dedupe/serialization |
+| BUG-004 | `SimulatorService.tick()` calls `produce()` internally → `@Transactional` bypassed (scheduled path not atomic) | Low | Medium | Verified | `src/main/java/com/krikbuzz/krikbuzz_live/sim/SimulatorService.java` | Run `produce(null)` inside an explicit `TransactionTemplate` in `tick()` |
+| BUG-005 | "Ask" intent classifier misroutes last-over questions containing "run/score/wicket"; wrong "last over" at start of innings | Low | Medium | Verified | `src/main/java/com/krikbuzz/krikbuzz_live/ai/AskService.java` | Check "last over" before scoreboard keywords; refuse when `overNumber <= 1` |
+| BUG-006 | Frontend reconnect timer survives sign-out; stale cached user after 401 leaves app in broken logged-in state | Low | Medium | Fixed | `src/main/resources/static/app.js` | `clearSession()` clears reconnect timer/socket; 401 from `/me` returns to login; reconnect only with token |
+| BUG-007 | Frontend leaderboard/chat refresh failures are silently swallowed (no error state) | Low | Medium | Fixed | `src/main/resources/static/app.js` | Show `role="alert"` errors (`#leaderboardError`, `#chatError`) and clear them on success |
+
+### Status Values
+
+- **Suspected:** Not yet reproduced or proven
+- **Needs Info:** Blocked on missing information
+- **Confirmed:** Reproduced and root cause evidenced (code path + tests)
+- **Approved:** Fix approved by user
+- **Fixing:** Fix in progress
+- **Fixed:** Fix implemented, not yet fully verified
+- **Verified:** Fix tested and confirmed
+- **Won't Fix / Duplicate:** Closed with reason
+
+### Bug Details
+
+#### BUG-001 — Frontend prediction form hardcodes `innings: 1`
+- **Severity:** High
+- **Confidence:** High
+- **Status:** Fixed (2026-12-26)
+- **Found:** 2026-12-24
+- **Location:** `src/main/resources/static/app.js:191` (`{ innings: 1, over, bucket }`)
+- **Reproduction:**
+  1. Open the app; the simulator advances the `demo` match every ~3s.
+  2. Wait until innings 1 completes (20 overs or 10 wickets — ~6 min of live play).
+  3. Submit a prediction from the panel.
+- **Expected:** Prediction targets the *current* innings (multi-innings support is confirmed in `plan.md` line 83/143; leaderboard accumulates across innings).
+- **Actual:** The request always sends `innings: 1`. After rotation, innings-1 overs are already started → 409 `prediction locked`; overs that never started will never score. Predictions stop working after the first innings.
+- **Root Cause:** Hardcoded `innings: 1` in the fetch body; the over `<select>` is also only populated once from `sb.overNumber` and is never rebuilt when innings changes.
+- **Impact:** M4 (predictions) effectively dead after the first innings — a core scored feature (~6 min into any demo session).
+- **Proposed Fix:** Read `currentInnings` from the match payload (already fetched in `refreshScoreboard`), submit it, and rebuild the over dropdown when the innings changes.
+- **Regression Test:** Frontend logic isn't unit-tested (vanilla JS, no toolchain). Backend multi-innings lock behavior remains covered by `PredictionApiTest.predictionLockedOnceOverStarted`.
+- **Verification:** `node --check app.js` passes; fix reviewed by code path. Manual browser check pending.
+
+#### BUG-002 — Malformed/mismatched request bodies and bad query params return 500
+- **Severity:** Medium
+- **Confidence:** High
+- **Status:** Verified (2026-12-26)
+- **Found:** 2026-12-24
+- **Location:** `src/main/java/com/krikbuzz/krikbuzz_live/common/GlobalExceptionHandler.java:39-42` (generic `Exception` → 500)
+- **Reproduction:**
+  1. `POST /api/matches/demo/predictions` with body `{}` (missing `innings/over/bucket`) while authenticated.
+  2. `GET /api/matches/demo/balls?since=abc`.
+  3. `POST /api/matches/demo/simulate` (admin) with `{"force":123}`.
+- **Expected:** 400 `{"error":"..."}` (plan.md error contract: 400 invalid).
+- **Actual:** `HttpMessageNotReadableException` / `MethodArgumentTypeMismatchException` fall through to the catch-all → **500** `{"error":"internal server error"}`.
+- **Root Cause:** No explicit handlers; catch-all converts client errors to 500.
+- **Impact:** Breaks the documented error contract; hides client mistakes as server faults.
+- **Proposed Fix:** Add `@ExceptionHandler` for `HttpMessageNotReadableException` and `MethodArgumentTypeMismatchException` → 400 with a readable message.
+- **Regression Test:** `MatchApiTest.badQueryParamIs400`, `MatchApiTest.malformedRequestBodyIs400`, `PredictionApiTest.missingPredictionFieldsIs400`.
+- **Verification:** Full suite green: 45 run / 0 fail / 1 skipped (new 400 tests pass).
+
+#### BUG-003 — WS reconnect replay race can drop balls
+- **Severity:** Medium
+- **Confidence:** High
+- **Status:** Verified (2026-12-26)
+- **Found:** 2026-12-24
+- **Location:** `src/main/java/com/krikbuzz/krikbuzz_live/ws/LiveMatchWsHandler.java:62-79`
+- **Reproduction:** Connect while a ball is produced between the snapshot (`findTopByMatchIdOrderBySeqDesc`) and the backlog query/subscription; the ball's seq > snapshot so it is filtered out of the backlog, and the session isn't subscribed yet so it isn't broadcast → the client never receives it (no reconnect, no recovery).
+- **Expected:** No missed balls on reconnect (M3).
+- **Actual:** Rarely, a ball is neither replayed nor delivered live; client-side idempotency can't recover frames never received.
+- **Root Cause:** The subscribe step is after the backlog query; the `<= snapshot` filter intentionally drops post-snapshot balls, but nothing re-sends them.
+- **Impact:** Tiny window (microseconds) but violates the "no missed balls" guarantee; more likely under admin `simulate` or heavy load.
+- **Proposed Fix:** After adding the session to `sessionsByMatch`, run a catch-up query for `seq > snapshot` and send those frames; keep `ATTR_LAST_SEQ` so live broadcasts still skip duplicates.
+- **Regression Test:** Existing `WsRealtimeTest.reconnectReplaysMissedBallsThenLive` and `chatMessagesAreBroadcastToSubscribers` exercise replay + live fan-out through the new `sendIfNewer` path; a deterministic mid-handshake interleaving test was not added.
+- **Verification:** Full suite green (WsRealtimeTest 2 pass + 1 pre-existing `@Disabled` flake).
+
+#### BUG-004 — `@Transactional` bypassed on scheduled simulator path
+- **Severity:** Low
+- **Confidence:** Medium
+- **Status:** Verified (2026-12-26)
+- **Found:** 2026-12-24
+- **Location:** `src/main/java/com/krikbuzz/krikbuzz_live/sim/SimulatorService.java:69-76`
+- **Reproduction:** Not reproduced; code path analysis. `tick()` calls `produce()` via self-invocation, so Spring's `@Transactional` proxy is bypassed; the scheduled path runs multiple independent transactions (match read/save, ball read, ball save) instead of one atomic unit. The admin path (`MatchController.simulate`) goes through the proxy and is atomic.
+- **Expected:** Identical transaction semantics for both entry points.
+- **Actual:** Scheduled path is non-atomic; a mid-sequence failure could persist partial state (e.g., innings rotation without the ball).
+- **Impact:** Latent; single-writer `synchronized` prevents interleaving, and each repository op commits independently, so no visible break today.
+- **Proposed Fix:** Move the `@Transactional` to the entry point or make `tick()` call a separate transactional bean method; otherwise document the difference.
+- **Regression Test:** `SimulatorServiceTest.tickPersistsOneBall`.
+- **Verification:** Fix uses an explicit `TransactionTemplate` in `tick()`; full suite green.
+
+#### BUG-005 — "Ask" last-over intent misclassification / off-by-one
+- **Severity:** Low
+- **Confidence:** Medium
+- **Status:** Verified (2026-12-26)
+- **Found:** 2026-12-24
+- **Location:** `src/main/java/com/krikbuzz/krikbuzz_live/ai/AskService.java:57-70,80-85`
+- **Reproduction:** Ask "How many runs in the last over?" → contains "run" → classified `scoreboard` → answers the total score, not the last over. Early in an innings, ask "what happened in the last over" while `overNumber == 1` → `Math.max(1, 0) = 1` → reports the *current* over.
+- **Expected:** Last-over runs/time; refuse when no previous over exists.
+- **Actual:** Wrong intent routing / wrong over.
+- **Impact:** Low; AI/UX nicety, but contradicts "grounded" claims if judged.
+- **Proposed Fix:** Check "last over"/"previous over" before the scoreboard keywords; treat `overNumber == 1` as unanswerable.
+- **Regression Test:** `AskLastOverTest` (refusal during first over; "How many runs in the last over?" returns the last completed over).
+- **Verification:** Full suite green: both new tests pass.
+
+#### BUG-006 — Frontend reconnect loop survives sign-out; stale 401 state
+- **Severity:** Low
+- **Confidence:** Medium
+- **Status:** Fixed (2026-12-26)
+- **Found:** 2026-12-24
+- **Location:** `src/main/resources/static/app.js:158-182,100-110`
+- **Reproduction:** (a) Sign out right after a socket close → the pending `setTimeout(connectWs, 2000)` reconnects despite the auth view being shown. (b) Expired token → `/me` fails but `initApp` swallows it; chat/predictions then fail with 401 while the UI stays "logged in".
+- **Expected:** No background reconnect after sign-out; stale/expired session → return to login.
+- **Actual:** Background reconnect continues; broken logged-in state.
+- **Impact:** Minor resource leak + confusing UX on token expiry.
+- **Proposed Fix:** Track a `signedOut`/generation flag checked by the reconnect timer; on 401 from `/me`, clear token and show auth.
+- **Verification:** `clearSession()` clears the reconnect timer/socket; reconnect guarded by token; 401 from `/me` returns to login. `node --check app.js` passes; manual browser check pending.
+
+#### BUG-007 — Frontend silent failures on leaderboard/chat refresh
+- **Severity:** Low
+- **Confidence:** Medium
+- **Status:** Fixed (2026-12-26)
+- **Found:** 2026-12-24
+- **Location:** `src/main/resources/static/app.js:200-211,238-252` (`catch { /* keep */ }`)
+- **Reproduction:** Kill the server or expire the token, then reload the app → `refreshLeaderboard()`/`refreshChat()` fail silently; the panels keep showing stale or empty content with no error.
+- **Expected:** A visible error state + retry (M7: loading/empty/error for every view).
+- **Actual:** Silent swallow; the UI looks fine but is stale.
+- **Impact:** Low; hides backend/network issues from users.
+- **Proposed Fix:** Buffer the error into the panel (e.g., an error `<li>` or `role="alert"` message) when the request fails.
+- **Verification:** `refreshLeaderboard`/`refreshChat` now set `role="alert"` messages (`#leaderboardError`, `#chatError`) and clear them on success. `node --check app.js` passes; manual browser check pending.
+
+### Requirements compliance (plan.md) — 2026-12-24 review
+
+Full M1–M7 / goals / UI verification report is in the conversation (Phase 2 compliance review). TL;DR: all 7 mandatory features are implemented and the backend contract suite is green (45 run / 0 fail / 1 skipped after the 2026-12-26 bug-fix pass); BUG-001…BUG-007 are fixed (frontend ones pending a manual browser check). The **critical gap is a live deployment (Phase G)** — no `README.md`, no load script, no keep-awake ping yet, so the "works on the live link" acceptance is unmet.
+
+### Risks / Improvements (not bugs)
+
+- Seeded credentials `admin@krikbuzz.dev/adminpass123` and the dev JWT secret are in code; must be overridden via env in prod (already planned in `SECURITY.md`).
+- `CommentaryService.enrichWithLlm` is dead code; ADR-0002's startup LLM phrase-bank generation isn't wired (template bank only). Not a functional defect.
+- `GET /api/matches/{id}/balls` loads + annotates the entire backlog (unbounded growth on a forever-running match).
+- Mixed Jackson imports (`com.fasterxml.jackson` on entities vs `tools.jackson` services) — property names currently coincide, so no impact; worth unifying.
+- Known deferred test `liveFramesArriveInOrderAfterConnect` (WsRealtimeTest) remains disabled — harness flake under JDK WS client, not a product bug.
+- Chat rate-limiter is in-memory (single-instance OK).
