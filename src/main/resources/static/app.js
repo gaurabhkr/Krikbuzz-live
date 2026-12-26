@@ -211,7 +211,12 @@ function renderCharts(data) {
     + (oversCount ? " · " + oversCount + (oversCount === 1 ? " over" : " overs") : "");
   renderManhattan(data);
   renderWorm(data);
+  renderRR(data);
+  renderBatters(data);
+  renderBowlers(data);
   renderChartsTable(data);
+  renderBattersTable(data);
+  renderBowlersTable(data);
   if (window.KrikMotion && typeof window.KrikMotion.charts === "function") {
     window.KrikMotion.charts($("chartsCard"), mode);
   }
@@ -339,11 +344,187 @@ function renderWorm(data) {
   });
 }
 
+function renderRR(data) {
+  const host = $("rrChart");
+  host.replaceChildren();
+  if (!host) return;
+  const W = Math.max(260, Math.round(host.clientWidth || 520));
+  const H = 150;
+  const svg = svgNode("svg", { viewBox: "0 0 " + W + " " + H, "aria-hidden": "true", focusable: "false" });
+  host.appendChild(svg);
+  const pad = { l: 30, r: 12, t: 22, b: 22 };
+  const plotW = W - pad.l - pad.r;
+  const plotH = H - pad.t - pad.b;
+  const baseY = pad.t + plotH;
+
+  const rates = [data.currentRunRate, data.requiredRunRate].filter((v) => v != null && v >= 0);
+  const has = (v) => v != null && v >= 0;
+  const yMax = niceCeiling(Math.max(...rates, 3), 2);
+  const yOf = (v) => baseY - (v / yMax) * plotH;
+  const labelAt = (v) => (has(v) ? "+" + v.toFixed(2) : "–");
+
+  host.setAttribute("aria-label", data.target != null && has(data.requiredRunRate)
+    ? "Current run rate " + data.currentRunRate.toFixed(2) + ", required " + data.requiredRunRate.toFixed(2)
+      + " to reach " + data.target + " from " + data.totalRuns + " with " + data.ballsRemaining + " balls left."
+    : "Current run rate " + data.currentRunRate.toFixed(2) + ".");
+
+  [0, yMax / 2, yMax].forEach((v) => {
+    const y = yOf(v);
+    svg.appendChild(svgNode("line", { x1: pad.l, x2: W - pad.r, y1: y, y2: y, class: v === 0 ? "c-rr-axis" : "c-grid" }));
+    svg.appendChild(svgNode("text", { x: pad.l - 6, y: y + 3.5, "text-anchor": "end", class: "c-rr-label" }, String(v)));
+  });
+
+  const rightX = W - pad.r;
+  if (has(data.currentRunRate)) {
+    const y = yOf(data.currentRunRate);
+    svg.appendChild(svgNode("line", { x1: pad.l, x2: rightX, y1: y, y2: y, class: "c-rr-line c-rr-current" }));
+    svg.appendChild(svgNode("text", { x: rightX, y: y - 5, "text-anchor": "end", class: "c-rr-label" }, "current " + labelAt(data.currentRunRate)));
+  }
+  if (has(data.requiredRunRate)) {
+    const y = yOf(data.requiredRunRate);
+    svg.appendChild(svgNode("line", { x1: pad.l, x2: rightX, y1: y, y2: y, class: "c-rr-line c-rr-required" }));
+    svg.appendChild(svgNode("text", { x: rightX, y: y + 13, "text-anchor": "end", class: "c-rr-label" }, "required " + labelAt(data.requiredRunRate)));
+  }
+
+  const notes = [];
+  if (data.target != null) notes.push("target " + data.target);
+  notes.push("projected " + (data.projectedRuns != null ? data.projectedRuns : "–"));
+  notes.push(data.ballsRemaining + " balls left");
+  svg.appendChild(svgNode("text", { x: pad.l, y: H - 8, class: "c-rr-label" }, notes.join("  ·  ")));
+}
+
+function renderBatters(data) {
+  const host = $("battersChart");
+  host.replaceChildren();
+  if (!host) return;
+  const batters = data.batters || [];
+  const W = Math.max(260, Math.round(host.clientWidth || 520));
+  const H = 190;
+  const svg = svgNode("svg", { viewBox: "0 0 " + W + " " + H, "aria-hidden": "true", focusable: "false" });
+  host.appendChild(svg);
+  const pad = { l: 74, r: 16, t: 16, b: 20 };
+  const plotW = W - pad.l - pad.r;
+  const plotH = H - pad.t - pad.b;
+  const baseY = pad.t + plotH;
+
+  if (!batters.length) {
+    host.setAttribute("aria-label", "No batting data yet.");
+    svg.appendChild(svgNode("text", { x: W / 2, y: H / 2, "text-anchor": "middle", class: "c-empty" }, "No batting data yet."));
+    return;
+  }
+  host.setAttribute("aria-label", "Batter runs by delivery: " + batters.join("; "));
+  const rowH = Math.min(30, Math.floor(plotH / batters.length));
+  const maxRuns = Math.max(...batters.map((b) => b.runs), 1);
+  const xOf = (runs) => pad.l + (runs / maxRuns) * plotW;
+
+  batters.forEach((b, i) => {
+    const y = pad.t + i * rowH + rowH / 2;
+    svg.appendChild(svgNode("text", { x: pad.l - 8, y: y + 3.5, "text-anchor": "end", class: "b-batter-label" },
+      b.batter + "  " + b.runs + " (" + b.balls + ")"));
+    const segs = [
+      { cls: "b-seg-dot", v: b.dots },
+      { cls: "b-seg-one", v: b.ones },
+      { cls: "b-seg-two", v: b.twos },
+      { cls: "b-seg-four", v: b.fours },
+      { cls: "b-seg-six", v: b.sixes },
+    ];
+    let x = pad.l;
+    const totalBalls = Math.max(1, b.balls);
+    segs.forEach((seg) => {
+      const wpx = (seg.v / totalBalls) * plotW;
+      if (wpx < 0.5) return;
+      svg.appendChild(svgNode("rect", {
+        x, y: y - rowH / 2, width: wpx, height: Math.max(4, rowH - 6), rx: 2, class: seg.cls,
+      }));
+      x += wpx;
+    });
+  });
+}
+
+function renderBowlers(data) {
+  const host = $("bowlersChart");
+  host.replaceChildren();
+  if (!host) return;
+  const bowlers = (data.bowlers || []).filter((bl) => (bl.byOver || []).length);
+  const W = Math.max(300, Math.round(host.clientWidth || 620));
+  const H = 170;
+  const svg = svgNode("svg", { viewBox: "0 0 " + W + " " + H, "aria-hidden": "true", focusable: "false" });
+  host.appendChild(svg);
+  const pad = { l: 66, r: 10, t: 20, b: 20 };
+  const plotW = W - pad.l - pad.r;
+  const plotH = H - pad.t - pad.b;
+  const baseY = pad.t + plotH;
+
+  if (!bowlers.length) {
+    host.setAttribute("aria-label", "No bowling data yet.");
+    svg.appendChild(svgNode("text", { x: W / 2, y: H / 2, "text-anchor": "middle", class: "c-empty" }, "No bowling data yet."));
+    return;
+  }
+
+  host.setAttribute("aria-label", "Bowler runs conceded per over: " + bowlers.map((b) => b.bowler + " " + b.economy.toFixed(2) + " econ").join(", "));
+  const n = bowlers.length;
+  const laneH = plotH / n;
+  const minOver = Math.min(...bowlers.map((b) => Math.min(...b.byOver.map((o) => o.over))));
+  const maxOver = Math.max(...bowlers.map((b) => Math.max(...b.byOver.map((o) => o.over))));
+  const overSpan = Math.max(1, maxOver - minOver + 1);
+  const slotW = plotW / overSpan;
+  const maxRuns = Math.max(1, ...bowlers.flatMap((b) => b.byOver.map((o) => o.runs)));
+  const yOf = (runs) => baseY - (runs / maxRuns) * Math.max(20, plotH / n - 8);
+  const barH = (runs) => (runs / maxRuns) * Math.max(20, plotH / n - 8);
+
+  bowlers.forEach((bl, i) => {
+    const y = pad.t + i * laneH + laneH / 2;
+    svg.appendChild(svgNode("text", { x: pad.l - 8, y: y + 3.5, "text-anchor": "end", class: "c-text" },
+      bl.bowler + "  " + (bl.legalBalls / 6).toFixed(1) + " ov · " + bl.wickets + "/" + bl.runsConceded + " · econ " + bl.economy.toFixed(2)));
+    bl.byOver.forEach((o) => {
+      const x = pad.l + (o.over - minOver) * slotW + slotW * 0.18;
+      const bw = Math.max(4, slotW * 0.5);
+      const cls = "bo-bar-runs" + (o.wickets > 0 ? " has-wicket" : "");
+      svg.appendChild(svgNode("rect", { x, y: y - barH(o.runs) / 2, width: bw, height: Math.max(3, barH(o.runs)), rx: 1.5, class: cls }));
+      if (o.wickets > 0) {
+        svg.appendChild(svgNode("text", { x: x + bw / 2, y: y + 3.5, "text-anchor": "middle", class: "bo-label" }, "W"));
+      }
+    });
+  });
+  // Over axis ticks (densely spaced over the actual span).
+  const tickEvery = overSpan > 12 ? 3 : overSpan > 6 ? 2 : 1;
+  for (let o = minOver; o <= maxOver; o += tickEvery) {
+    const x = pad.l + (o - minOver) * slotW + slotW / 2;
+    svg.appendChild(svgNode("text", { x, y: H - 6, "text-anchor": "middle", class: "c-text" }, String(o)));
+  }
+}
+
 function renderChartsTable(data) {
   const tbody = $("chartsTable").querySelector("tbody");
   tbody.replaceChildren(...(data.overs || []).map((o) => {
     const tr = document.createElement("tr");
     [o.over, o.runs, o.wickets, o.cumulativeRuns].forEach((v) => {
+      const td = document.createElement("td");
+      td.textContent = String(v);
+      tr.appendChild(td);
+    });
+    return tr;
+  }));
+}
+
+function renderBattersTable(data) {
+  const tbody = $("battersTable").querySelector("tbody");
+  tbody.replaceChildren(...(data.batters || []).map((b) => {
+    const tr = document.createElement("tr");
+    [b.batter, b.runs, b.balls, b.dots, b.ones, b.twos, b.fours, b.sixes, b.strikeRate.toFixed(1)].forEach((v) => {
+      const td = document.createElement("td");
+      td.textContent = String(v);
+      tr.appendChild(td);
+    });
+    return tr;
+  }));
+}
+
+function renderBowlersTable(data) {
+  const tbody = $("bowlersTable").querySelector("tbody");
+  tbody.replaceChildren(...(data.bowlers || []).map((b) => {
+    const tr = document.createElement("tr");
+    [b.bowler, (b.legalBalls / 6).toFixed(1), b.runsConceded, b.wickets, b.economy.toFixed(2)].forEach((v) => {
       const td = document.createElement("td");
       td.textContent = String(v);
       tr.appendChild(td);
@@ -360,6 +541,9 @@ window.addEventListener("resize", () => {
     if (!state.charts || $("appView").hidden) return;
     renderManhattan(state.charts);
     renderWorm(state.charts);
+    renderRR(state.charts);
+    renderBatters(state.charts);
+    renderBowlers(state.charts);
   }, 150);
 });
 

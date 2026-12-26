@@ -1,6 +1,6 @@
 # DESIGN — Krikbuzz Live UI Handoff
 
-Revision: **5 — code + AI, Filllo-lean + charts** (27 Dec 2026, charts pass).
+Revision: **6 — code + AI, Filllo-lean + charts** (27 Dec 2026, chart expansion).
 
 ## Direction
 
@@ -47,8 +47,14 @@ Placed in a full-width "Match charts" card between the hero score and the 2-colu
 - **Runs per over (Manhattan)** — 20 fixed over slots so the shape is stable as the match grows. Each bar stacks other runs (accent), fours (aqua), sixes (gold); a red dot above the bar marks an over with a wicket. The current over is brighter (`--accent-strong`). Y axis 3 ticks (0 / mid / max); X labels thin out to 1, 5, 10, 15, 20 on narrow widths.
 - **Run worm** — cumulative runs by over: accent line, flat 10% accent fill under it, dots per over, last dot emphasized. Fixed 20-over X axis; Y ceiling snaps to multiples of 6 (min 12).
 - **Sizing** — SVG rendered at the container's pixel width and re-rendered on resize (debounced, no animation). No text scaling distortion.
-- **Accessibility** — each chart body is `role="img"` with a live `aria-label` summary (best over; total after N overs); an sr-only `<table id="chartsTable">` carries the per-over data (over, runs, wickets, cumulative).
+- **Accessibility** — each chart body is `role="img"` with a live `aria-label` summary (best over; total after N overs; required rate; batter/bowler summaries); sr-only tables carry the underlying data (`chartsTable` per-over; `battersTable`; `bowlersTable`).
 - **Live** — refreshed on every ball (piggybacks `refreshScoreboard`), stale responses dropped by sequence guard + innings check.
+
+Additional panels (all from the same `/charts` response):
+
+- **Current vs required RR** — two horizontal baseline lines: current RR (accent solid), required RR (gold dashed, only when a target exists, i.e. innings ≥ 2). Footer note: target, projected score, balls remaining. Single 3-tick axis.
+- **Batter run breakdown** — horizontal stacked bars per batter (top 6 by runs): dots (rule-strong), 1s (muted), 2s–3s (violet `#c58bff`), 4s (aqua), 6s (gold). Row label shows `name runs (balls)`. Width segments are proportional to share of balls faced.
+- **Bowler economy by over** — per bowler (top 4 by wickets), a lane of small vertical bars, one per over bowled, height = runs conceded that over; bars turn red and get a `W` marker when the over contained a wicket. Axis labels overs actually bowled (not fixed 20).
 
 ## Motion (GSAP, `motion.js`)
 
@@ -65,6 +71,7 @@ All gated by `gsap.matchMedia("(prefers-reduced-motion: no-preference)")` — re
 | New over begins | only the new Manhattan bar grows + last worm dot pops (400ms) |
 | Same-over update | no chart animation — bars already at final geometry |
 | Charts while reduced motion | hook is a no-op; final SVG shown immediately |
+| New chart panels first render | RR lines fade in; batter segments + bowler bars grow (scaleY, 400ms, 20ms stagger) |
 
 Rules: never animate `width/height/top/left`; transform/opacity only; clearProps after entrance; keep durations ≤ 600ms.
 

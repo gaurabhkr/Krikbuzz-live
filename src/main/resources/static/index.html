@@ -73,11 +73,51 @@
             </figcaption>
             <div id="wormChart" class="chart-body" role="img" aria-label="Cumulative runs by over chart"></div>
           </figure>
+          <figure class="chart">
+            <figcaption class="chart-title">
+              <span>Current vs required RR</span>
+              <span class="chart-note">runs per over</span>
+            </figcaption>
+            <div id="rrChart" class="chart-body" role="img" aria-label="Current and required run rate"></div>
+          </figure>
+          <figure class="chart">
+            <figcaption class="chart-title">
+              <span>Batter run breakdown</span>
+              <span class="chart-legend" aria-hidden="true">
+                <span><i class="legend-dot"></i>dot</span>
+                <span><i class="legend-one"></i>1</span>
+                <span><i class="legend-two"></i>2–3</span>
+                <span><i class="legend-four"></i>4</span>
+                <span><i class="legend-six"></i>6</span>
+              </span>
+            </figcaption>
+            <div id="battersChart" class="chart-body" role="img" aria-label="Batter run breakdown chart"></div>
+          </figure>
+          <figure class="chart chart-wide">
+            <figcaption class="chart-title">
+              <span>Bowler economy by over</span>
+              <span class="chart-legend" aria-hidden="true">
+                <span><i class="legend-other"></i>runs conceded</span>
+                <span><i class="legend-wicket"></i>wicket</span>
+              </span>
+            </figcaption>
+            <div id="bowlersChart" class="chart-body" role="img" aria-label="Bowler economy by over chart"></div>
+          </figure>
         </div>
         <p id="chartsError" class="error" role="alert" hidden></p>
         <table id="chartsTable" class="sr-only">
           <caption>Runs and wickets per over</caption>
           <thead><tr><th scope="col">Over</th><th scope="col">Runs</th><th scope="col">Wickets</th><th scope="col">Cumulative</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <table id="battersTable" class="sr-only">
+          <caption>Batter run breakdown</caption>
+          <thead><tr><th scope="col">Batter</th><th scope="col">Runs</th><th scope="col">Balls</th><th scope="col">Dots</th><th scope="col">Ones</th><th scope="col">Twos</th><th scope="col">Fours</th><th scope="col">Sixes</th><th scope="col">Strike rate</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <table id="bowlersTable" class="sr-only">
+          <caption>Bowler economy by over</caption>
+          <thead><tr><th scope="col">Bowler</th><th scope="col">Overs</th><th scope="col">Runs conceded</th><th scope="col">Wickets</th><th scope="col">Economy</th></tr></thead>
           <tbody></tbody>
         </table>
       </section>

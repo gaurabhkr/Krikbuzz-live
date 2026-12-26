@@ -129,6 +129,18 @@
             { scale: 1, duration: 0.4, ease: "back.out(2)", clearProps: "transform" });
         }
       }
+      if (mode === "all") {
+        // New charts: reveal on first draw / innings change.
+        gsap.fromTo(root.querySelectorAll("#rrChart .c-rr-line"),
+          { opacity: 0 }, { opacity: 1, duration: 0.7, ease: "power1.out", clearProps: "opacity" });
+        const segs = root.querySelectorAll("#battersChart .b-seg-dot, #battersChart .b-seg-one, #battersChart .b-seg-two, #battersChart .b-seg-four, #battersChart .b-seg-six");
+        gsap.fromTo(segs,
+          { scaleY: 0, transformOrigin: "50% 50%" },
+          { scaleY: 1, duration: 0.4, stagger: 0.02, ease: "power2.out", clearProps: "transform" });
+        gsap.fromTo(root.querySelectorAll("#bowlersChart .bo-bar-runs"),
+          { scaleY: 0, transformOrigin: "50% 50%" },
+          { scaleY: 1, duration: 0.4, stagger: 0.02, ease: "power2.out", clearProps: "transform" });
+      }
     };
     return () => { KrikMotion.charts = function () {}; };
   });

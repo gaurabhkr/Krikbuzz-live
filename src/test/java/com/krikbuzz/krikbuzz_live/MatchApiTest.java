@@ -72,7 +72,13 @@ class MatchApiTest {
                 .andExpect(jsonPath("$.innings").value(1))
                 .andExpect(jsonPath("$.overs").isArray())
                 .andExpect(jsonPath("$.totalRuns").exists())
-                .andExpect(jsonPath("$.totalWickets").exists());
+                .andExpect(jsonPath("$.totalWickets").exists())
+                .andExpect(jsonPath("$.maxOvers").value(20))
+                .andExpect(jsonPath("$.currentRunRate").exists())
+                .andExpect(jsonPath("$.ballsRemaining").exists())
+                .andExpect(jsonPath("$.projectedRuns").exists())
+                .andExpect(jsonPath("$.batters").isArray())
+                .andExpect(jsonPath("$.bowlers").isArray());
 
         mvc.perform(get("/api/matches/demo/charts").param("innings", "0"))
                 .andExpect(status().isBadRequest());
