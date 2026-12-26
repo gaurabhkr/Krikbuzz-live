@@ -59,11 +59,13 @@ class ChatApiTest {
                         .content("{\"text\":\"Great shot!\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("approved"))
-                .andExpect(jsonPath("$.text").value("Great shot!"));
+                .andExpect(jsonPath("$.text").value("Great shot!"))
+                .andExpect(jsonPath("$.userName").value("Fan"));
 
         mvc.perform(get("/api/matches/demo/messages"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].text").value("Great shot!"));
+                .andExpect(jsonPath("$[0].text").value("Great shot!"))
+                .andExpect(jsonPath("$[0].userName").value("Fan"));
     }
 
     @Test

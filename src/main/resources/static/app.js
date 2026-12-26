@@ -280,13 +280,17 @@ $("askForm").addEventListener("submit", async (e) => {
 });
 
 /* ---------- chat ---------- */
+function chatAuthor(message) {
+  return message.userName || ("User #" + message.userId);
+}
+
 function appendChat(message) {
   const ul = $("chat");
   if (ul.querySelector(".empty")) ul.replaceChildren();
   const li = document.createElement("li");
   const meta = document.createElement("span");
   meta.className = "chat-meta";
-  meta.textContent = "User #" + message.userId + " · " + new Date(message.createdAt).toLocaleTimeString();
+  meta.textContent = chatAuthor(message) + " · " + new Date(message.createdAt).toLocaleTimeString();
   li.append(meta, message.text);
   ul.prepend(li);
   while (ul.children.length > 50) ul.lastChild.remove();
@@ -302,7 +306,7 @@ async function refreshChat() {
       const li = document.createElement("li");
       const meta = document.createElement("span");
       meta.className = "chat-meta";
-      meta.textContent = "User #" + m.userId + " · " + new Date(m.createdAt).toLocaleTimeString();
+      meta.textContent = chatAuthor(m) + " · " + new Date(m.createdAt).toLocaleTimeString();
       li.append(meta, m.text);
       return li;
     }));

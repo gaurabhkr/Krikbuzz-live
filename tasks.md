@@ -95,6 +95,7 @@ concat (absolute method paths don't exist → `/api/me` in its own controller).
 - [x] BUG-008 fixed in `app.js` (ordinary/dot balls dropped by `classList.add("")`), headless-browser verified (feed consecutive, DOM descending), committed `8d3b048`; live bundle confirmed fixed
 - [x] `agent.md` §8 "Mistakes — Do Not Repeat" + VERIFY / DoD browser-verification rules — commit `0e627d9`
 - [x] `ARCHITECTURE.md` synced with shipped code — commit `ec6b708` (local commit, push pending fresh PAT)
+- [x] Chat shows sender **name** instead of `User #id` (`ChatMessage.userName` transient field resolved in `ChatService`, included in REST + WS payloads; fallback `User #id` when name blank) — `ChatApiTest` asserts `userName`; browser-verified (chat row shows `Fan · time`)
 
 ## Known bugs / notes
 

@@ -7,6 +7,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import java.time.OffsetDateTime;
 
 @Entity
@@ -34,6 +35,11 @@ public class ChatMessage {
     @Column(name = "created_at", nullable = false, updatable = false)
     @JsonProperty("createdAt")
     private OffsetDateTime createdAt;
+
+    /** Display name resolved from users; not stored on the message row. */
+    @Transient
+    @JsonProperty("userName")
+    private String userName;
 
     protected ChatMessage() {
     }
@@ -67,5 +73,13 @@ public class ChatMessage {
 
     public OffsetDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public String getUserName() {
+        return userName;
+    }
+
+    public void setUserName(String userName) {
+        this.userName = userName;
     }
 }

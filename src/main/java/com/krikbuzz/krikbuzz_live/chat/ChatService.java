@@ -2,6 +2,7 @@ package com.krikbuzz.krikbuzz_live.chat;
 
 import com.krikbuzz.krikbuzz_live.common.ApiException;
 import com.krikbuzz.krikbuzz_live.match.MatchRepository;
+import com.krikbuzz.krikbuzz_live.user.User;
 import com.krikbuzz.krikbuzz_live.user.UserRepository;
 import com.krikbuzz.krikbuzz_live.ws.LiveMatchWsHandler;
 import java.time.Duration;
@@ -12,6 +13,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -56,15 +59,16 @@ public class ChatService {
         if (request.text() == null || request.text().isBlank() || request.text().length() > MAX_TEXT) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "message must be 1-500 characters");
         }
-        Long userId = userRepository.findByEmail(email)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "invalid credentials"))
-                .getId();
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "invalid credentials"));
+        Long userId = user.getId();
         checkRateLimit(userId);
         if (isBlocked(request.text())) {
             // Moderated out: explicitly NOT persisted (plan contract).
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "message blocked");
         }
         ChatMessage saved = messageRepository.save(new ChatMessage(userId, matchId, request.text().trim()));
+        saved.setUserName(displayName(user, userId));
         // Realtime fan-out; never blocks or breaks the request.
         try {
             hub.broadcastChat(saved);
@@ -75,7 +79,20 @@ public class ChatService {
     }
 
     public List<ChatMessage> recent(String matchId) {
-        return messageRepository.findTop50ByMatchIdOrderByCreatedAtDesc(matchId).reversed();
+        List<ChatMessage> messages = messageRepository.findTop50ByMatchIdOrderByCreatedAtDesc(matchId).reversed();
+        Map<Long, User> users = userRepository
+                .findAllById(messages.stream().map(ChatMessage::getUserId).collect(Collectors.toSet()))
+                .stream()
+                .collect(Collectors.toMap(User::getId, Function.identity()));
+        for (ChatMessage message : messages) {
+            message.setUserName(displayName(users.get(message.getUserId()), message.getUserId()));
+        }
+        return messages;
+    }
+
+    private static String displayName(User user, Long userId) {
+        String name = user == null ? null : user.getName();
+        return (name == null || name.isBlank()) ? "User #" + userId : name.trim();
     }
 
     private void checkRateLimit(Long userId) {
