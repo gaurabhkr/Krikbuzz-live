@@ -5,6 +5,7 @@ import com.krikbuzz.krikbuzz_live.common.ApiException;
 import com.krikbuzz.krikbuzz_live.sim.SimulatorService;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,15 +25,18 @@ public class MatchController {
     private final ScorecardService scorecardService;
     private final SimulatorService simulatorService;
     private final CommentaryService commentaryService;
+    private final int replayMaxBalls;
 
     public MatchController(MatchRepository matchRepository, BallRepository ballRepository,
                            ScorecardService scorecardService, SimulatorService simulatorService,
-                           CommentaryService commentaryService) {
+                           CommentaryService commentaryService,
+                           @Value("${app.replay.max-balls:300}") int replayMaxBalls) {
         this.matchRepository = matchRepository;
         this.ballRepository = ballRepository;
         this.scorecardService = scorecardService;
         this.simulatorService = simulatorService;
         this.commentaryService = commentaryService;
+        this.replayMaxBalls = replayMaxBalls;
     }
 
     @GetMapping
@@ -52,7 +56,14 @@ public class MatchController {
     public Map<String, Object> balls(@PathVariable String matchId,
                                      @RequestParam(defaultValue = "0") int since) {
         requireMatch(matchId);
-        List<Ball> balls = ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(matchId, since);
+        // Catch-up is capped to the most recent `replayMaxBalls` so a first-time
+        // visitor (since=0) never downloads the entire match history — unbounded
+        // payloads would risk server memory and Render's monthly bandwidth.
+        // The scorecard is computed from the DB, not from this list, so it stays exact.
+        int maxSeq = ballRepository.findTopByMatchIdOrderBySeqDesc(matchId)
+                .map(Ball::getSeq).orElse(0);
+        int effectiveSince = Math.max(since, maxSeq - replayMaxBalls);
+        List<Ball> balls = ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(matchId, effectiveSince);
         balls.forEach(ball -> ball.setCommentary(commentaryService.line(ball)));
         Match match = requireMatch(matchId);
         return Map.of(

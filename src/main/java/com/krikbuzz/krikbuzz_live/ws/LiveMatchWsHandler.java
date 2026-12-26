@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 import org.springframework.web.socket.CloseStatus;
@@ -39,14 +40,17 @@ public class LiveMatchWsHandler extends TextWebSocketHandler {
     private final MatchRepository matchRepository;
     private final CommentaryService commentaryService;
     private final JsonMapper jsonMapper;
+    private final int replayMaxBalls;
     private final Map<String, Set<WebSocketSession>> sessionsByMatch = new ConcurrentHashMap<>();
 
     public LiveMatchWsHandler(BallRepository ballRepository, MatchRepository matchRepository,
-                              CommentaryService commentaryService, JsonMapper jsonMapper) {
+                              CommentaryService commentaryService, JsonMapper jsonMapper,
+                              @Value("${app.replay.max-balls:300}") int replayMaxBalls) {
         this.ballRepository = ballRepository;
         this.matchRepository = matchRepository;
         this.commentaryService = commentaryService;
         this.jsonMapper = jsonMapper;
+        this.replayMaxBalls = replayMaxBalls;
     }
 
     @Override
@@ -64,8 +68,11 @@ public class LiveMatchWsHandler extends TextWebSocketHandler {
                 .map(Ball::getSeq)
                 .orElse(0);
 
-        // 2. Backlog: all balls in (since, S], in order.
-        List<Ball> backlog = ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(matchId, since);
+        // 2. Backlog: balls in (since, S], in order. A stale client (e.g. since=0,
+        // first-time visitor) is capped to the most recent `replayMaxBalls` so the
+        // replay never grows with the match history (bandwidth / memory safety).
+        int effectiveSince = Math.max(since, snapshot - replayMaxBalls);
+        List<Ball> backlog = ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(matchId, effectiveSince);
         for (Ball ball : backlog) {
             if (ball.getSeq() <= snapshot) {
                 ball.setCommentary(commentaryService.line(ball));
