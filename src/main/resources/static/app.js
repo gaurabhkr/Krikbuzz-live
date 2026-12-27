@@ -815,24 +815,57 @@ let predBusy = false;
     if (isOpen()) setOpen(false);
   };
 
-  wrap.addEventListener("pointerenter", (e) => {
-    if (e.pointerType !== "touch") open();
+  // Hover opens ONLY on the (i) glyph itself (not the whole header/title), and
+  // stays open while the pointer travels down into the box. A short grace delay
+  // covers the gap between the button and the box.
+  let closeTimer = null;
+  const cancelClose = () => {
+    if (closeTimer) {
+      clearTimeout(closeTimer);
+      closeTimer = null;
+    }
+  };
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimer = setTimeout(close, 140);
+  };
+  btn.addEventListener("pointerenter", (e) => {
+    if (e.pointerType !== "touch") {
+      cancelClose();
+      open();
+    }
   });
-  wrap.addEventListener("pointerleave", (e) => {
-    if (e.pointerType !== "touch") close();
+  btn.addEventListener("pointerleave", (e) => {
+    if (e.pointerType !== "touch") scheduleClose();
+  });
+  box.addEventListener("pointerenter", (e) => {
+    if (e.pointerType !== "touch") cancelClose();
+  });
+  box.addEventListener("pointerleave", (e) => {
+    if (e.pointerType !== "touch") scheduleClose();
   });
   btn.addEventListener("focus", () => {
     if (!escSuppressed) open();
   });
   wrap.addEventListener("focusout", (e) => {
-    if (!wrap.contains(e.relatedTarget)) close();
+    // Keyboard Tab away closes; focus loss to the page body from clicking the
+    // box itself (relatedTarget null) must not.
+    if (e.relatedTarget && !wrap.contains(e.relatedTarget)) {
+      cancelClose();
+      close();
+    }
   });
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
     open();
   });
   document.addEventListener("pointerdown", (e) => {
-    if (isOpen() && !wrap.contains(e.target)) close();
+    // Only the glyph and the box itself keep it open; clicking the header title
+    // or anywhere else counts as outside.
+    if (isOpen() && !btn.contains(e.target) && !box.contains(e.target)) {
+      cancelClose();
+      close();
+    }
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && isOpen()) {
