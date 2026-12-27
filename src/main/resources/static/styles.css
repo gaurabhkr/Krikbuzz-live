@@ -147,14 +147,12 @@ main { max-width: var(--maxw); margin: 0 auto; padding: var(--space-3) 1.5rem; }
 }
 
 /* ---------- feed / chat list ---------- */
-/* The Live feed card has a floor height but never grows its grid row beyond it:
-   the list takes zero intrinsic height and flex-grows to fill whatever the card
-   gets (the row is sized by its sibling, e.g. Predict, or by the floor). Its
-   rows share any free height, so there is no dead space under the last item;
-   with more rows than fit, rows keep their height and the list scrolls. */
-.feed-card { display: flex; flex-direction: column; min-height: 24rem; }
-.feed-card .feed { flex: 1 1 0; height: 0; min-height: 0; max-height: none; display: flex; flex-direction: column; }
-.feed-card .feed li { flex: 1 0 auto; display: flex; align-items: center; }
+/* The Live feed card keeps its fixed (grid-row) size; items are top-aligned at
+   natural height. On desktop the list flex-grows to fill the card (matching the
+   Predict sibling); the min-height floor keeps it a stable size in the single-
+   column mobile layout. Items pack from the top; excess scrolls. */
+.feed-card { display: flex; flex-direction: column; }
+.feed-card .feed { flex: 1 1 0; min-height: 20rem; max-height: none; }
 .feed, .chat {
   list-style: none;
   margin: 0;
