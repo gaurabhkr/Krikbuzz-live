@@ -299,6 +299,9 @@ All env vars are optional — sensible local dev defaults exist. Copy `.env.exam
 | `PORT` | `8080` | Server port (Render injects `PORT`) |
 | `DB_URL` | H2 memory | JDBC URL — set to your Neon/Postgres string in prod |
 | `DB_USER` / `DB_PASSWORD` | H2 defaults | DB credentials |
+| `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | dev fallback | Admin seed account (needed for `/simulate`) — **must** be overridden in prod |
+| `SEED_FAN_EMAIL` / `SEED_FAN_PASSWORD` | dev fallback | Fan seed account — **must** be overridden in prod |
+| `SEED_FAN2_*` / `SEED_FAN3_*` | dev fallback | Extra fan seed accounts — **must** be overridden in prod |
 | `JWT_SECRET` | dev-only value | JWT signing secret — **must** be ≥32 bytes and overridden in prod |
 | `JWT_EXPIRATION_MS` | `86400000` | Token lifetime in ms (24h) |
 | `GROQ_API_KEY` | *(empty)* | Enables the LLM-written commentary phrase bank at startup + LLM phrasing for Ask; templates otherwise |
