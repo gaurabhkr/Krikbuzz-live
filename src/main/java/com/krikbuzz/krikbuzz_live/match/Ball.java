@@ -66,6 +66,10 @@ public class Ball {
     @Column(length = 60)
     private String bowler;
 
+    /** Optional milestone raised by this ball (FIFTY / CENTURY / 3-wicket haul). */
+    @Column(length = 160)
+    private String milestone;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     @JsonProperty("createdAt")
     private OffsetDateTime createdAt;
@@ -150,6 +154,14 @@ public class Ball {
 
     public String getBowler() {
         return bowler;
+    }
+
+    public String getMilestone() {
+        return milestone;
+    }
+
+    public void setMilestone(String milestone) {
+        this.milestone = milestone;
     }
 
     public OffsetDateTime getCreatedAt() {

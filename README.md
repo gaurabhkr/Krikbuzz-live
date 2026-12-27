@@ -31,7 +31,7 @@ A full live-cricket platform: ball-by-ball simulator, realtime WebSocket scorebo
 
 The app simulates a live T20-style match (`demo`) that produces a ball every ~3 seconds, fans the delivery out over WebSockets, and lets fans:
 
-- watch the live scorecard + ball-by-ball feed (with one AI commentary line per ball),
+- watch the live scorecard + ball-by-ball feed (with one AI commentary line per ball), a striker/bowler strip, both team squads, and a full scorecard (batting card, bowling figures, fall of wickets, over by over) with milestone alerts in the feed,
 - predict the runs bucket for each over and climb a live leaderboard,
 - chat in realtime (rate-limited + moderated),
 - ask questions about the match in natural language — answered only from grounded data.
@@ -45,7 +45,7 @@ The demo match self-heals: if it's missing on boot it's re-seeded, innings rotat
 | # | Feature | How it works |
 |---|---------|--------------|
 | M1 | Auth & roles | Signup/login with JWT; roles `fan` / `admin` enforced server-side. Admin-only `POST /api/matches/{id}/simulate`. |
-| M2 | Live scorecard | Every delivery stored with a monotonic `seq`; runs, wickets, **legal** overs and run rate recomputed from balls. |
+| M2 | Live scorecard | Every delivery stored with a monotonic `seq`; runs, wickets, **legal** overs and run rate recomputed from balls. Full scorecard: batting card (runs, balls, 4s, 6s, SR, dismissal), bowling figures (O, M, R, W, economy), fall of wickets, over-by-over summary, current striker/non-striker/bowler, fifty/century/3-wicket milestone alerts. Realistic striker rotation and a 7-man bowling attack. |
 | M3 | Realtime feed | WebSocket fan-out <1s per ball; reconnect replays missed balls in order via `since`. |
 | M4 | Predictions | Pick a runs bucket (`0–5 / 6–10 / 11+`) per over; locked when the over starts; 10 pts exact / 3 pts adjacent; live leaderboard. |
 | M5 | Fan chat | Realtime broadcast over the same socket; rate limit 5 msgs/10s (429); moderation blocks abuse with **422** (not persisted). |
@@ -300,7 +300,9 @@ All endpoints live under `/api`. Uniform error contract: `{"error":"message"}` w
 | `GET /api/me` | Bearer | Current user |
 | `GET /api/matches` | — | List matches |
 | `GET /api/matches/{id}` | — | Match + scorecard summary |
-| `GET /api/matches/{id}/balls?since=N` | — | Balls with seq > N |
+| `GET /api/matches/{id}/balls?since=N` | — | Balls with seq > N (capped to latest `REPLAY_MAX_BALLS`) |
+| `GET /api/matches/{id}/scorecard?innings=N` | — | Full scorecard: `batting`, `bowling`, `fallOfWickets`, `overs`, `current` (defaults to current innings) |
+| `GET /api/matches/{id}/teams` | — | Static squads `{matchId, teamA, teamB}` with player roles |
 | `POST /api/matches/{id}/simulate` | Admin | `{"force":"wicket"|"six"|null}` |
 | `POST /api/matches/{id}/predictions` | Bearer | `{innings, over, bucket}` (bucket 0–2) |
 | `GET /api/matches/{id}/leaderboard` | — | Live leaderboard |
@@ -375,7 +377,7 @@ Ball frames carry the ball JSON with a `commentary` field. Chat messages arrive 
 ### AI (commentary + Ask)
 
 - **Commentary (phrase bank):** at startup, in a background thread, the LLM writes ~6 lines for each of the 11 ball archetypes (one call per archetype, spaced 6.5s → ~11 calls, ~70s, under the free-tier 10 RPM). Each ball's line is then picked and filled **locally** with the real `{batter}`, `{bowler}` (and `{runs}` for extras) from the ball row — **zero LLM calls during play, so the feed never waits**. Lines containing digits or missing placeholders are rejected (numbers always come from the ball data). No key, quota error, or bad output → deterministic template lines for that archetype. Every LLM attempt (success or failure) is logged to `ai_usage_log`.
-- **Ask the match (grounded):** intent classify → compute from DB → LLM formats only (if a key is set) → number verification against the facts → template fallback → log to `ai_usage_log`. It refuses anything the data can't answer — it never invents numbers.
+- **Ask the match (grounded):** intent classify → compute from DB → LLM formats only (if a key is set) → number verification against the facts → template fallback → log to `ai_usage_log`. It refuses anything the data can't answer — it never invents numbers. Supported intents: scoreboard, runs in the last over, run rate in the last over, a named player's runs (`"How many runs did Kohli score?"`) or bowling figures (`"How many wickets does Starc have?"`), top scorer, top wicket-taker, prediction leaderboard.
 
 ---
 

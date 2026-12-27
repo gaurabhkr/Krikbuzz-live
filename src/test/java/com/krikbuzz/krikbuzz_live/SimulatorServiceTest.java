@@ -5,7 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.krikbuzz.krikbuzz_live.match.Ball;
 import com.krikbuzz.krikbuzz_live.match.BallRepository;
 import com.krikbuzz.krikbuzz_live.match.BallType;
+import com.krikbuzz.krikbuzz_live.match.InningsState;
+import com.krikbuzz.krikbuzz_live.match.Match;
 import com.krikbuzz.krikbuzz_live.match.MatchRepository;
+import com.krikbuzz.krikbuzz_live.match.ScorecardService;
+import com.krikbuzz.krikbuzz_live.match.Teams;
 import com.krikbuzz.krikbuzz_live.sim.SimulatorService;
 import java.util.ArrayList;
 import java.util.List;
@@ -82,5 +86,74 @@ class SimulatorServiceTest {
     @Test
     void matchExists() {
         assertThat(matchRepository.findById("demo")).isPresent();
+    }
+
+    @Test
+    void batterFollowsStrikeRotationAndBowlerBowlsTheWholeOver() {
+        for (int i = 0; i < 16; i++) {
+            Match match = matchRepository.findById("demo").orElseThrow();
+            int inningsBefore = match.getCurrentInnings();
+            List<Ball> before = ballRepository.findByMatchIdAndInningsOrderBySeqAsc("demo", inningsBefore);
+            long legal = before.stream().filter(ScorecardService::isLegal).count();
+            long wickets = before.stream().filter(Ball::isWicket).count();
+            boolean inningsComplete = legal >= 120 || wickets >= 10;
+
+            InningsState.State expectedState = inningsComplete
+                    ? InningsState.atEnd(List.of(), Teams.BATTING_ORDER)
+                    : InningsState.atEnd(before, Teams.BATTING_ORDER);
+            int expectedOver = inningsComplete ? 1 : (int) (legal / 6) + 1;
+
+            Ball ball = simulatorService.produce(null);
+
+            if (ball.getInnings() == inningsBefore) {
+                // Same innings: striker keeps/swaps per the rotation rules; the over's bowler is fixed.
+                assertThat(ball.getBatter()).isEqualTo(expectedState.striker());
+                assertThat(ball.getBowler()).isEqualTo(Teams.bowlerForOver(expectedOver));
+            } else {
+                // Innings just rotated: fresh openers and the first bowler of the new innings.
+                assertThat(ball.getInnings()).isEqualTo(inningsBefore + 1);
+                assertThat(ball.getBatter()).isEqualTo(Teams.BATTING_ORDER.get(0));
+                assertThat(ball.getBowler()).isEqualTo(Teams.bowlerForOver(1));
+            }
+            assertThat(Teams.BATTING_ORDER).contains(ball.getBatter());
+            assertThat(Teams.BOWLERS).contains(ball.getBowler());
+        }
+    }
+
+    @Test
+    void wicketBringsTheNextBatterIn() {
+        // Produce until a wicket falls, then check the new batter and the next ball faced.
+        for (int i = 0; i < 300; i++) {
+            Match match = matchRepository.findById("demo").orElseThrow();
+            int innings = match.getCurrentInnings();
+            List<Ball> before = ballRepository.findByMatchIdAndInningsOrderBySeqAsc("demo", innings);
+            Ball ball = simulatorService.produce(null);
+            if (ball.getInnings() != innings || !ball.isWicket()) {
+                continue;
+            }
+            long dismissedBefore = before.stream().filter(Ball::isWicket).count();
+            String expectedNewBatter = Teams.BATTING_ORDER.get((int) (dismissedBefore + 2));
+            InningsState.State beforeState = InningsState.atEnd(before, Teams.BATTING_ORDER);
+            InningsState.State afterWicket = InningsState.atEnd(append(before, ball), Teams.BATTING_ORDER);
+            assertThat(afterWicket.striker()).isEqualTo(expectedNewBatter);
+            assertThat(afterWicket.nonStriker()).isEqualTo(beforeState.nonStriker());
+
+            Ball next = simulatorService.produce(null);
+            if (next.getInnings() != ball.getInnings()) {
+                return; // that wicket ended the innings (all out); nothing more to check
+            }
+            // An end-of-over swap can move the new batter to the other end, but the next ball
+            // must be faced by one of the two batters at the crease.
+            assertThat(List.of(afterWicket.striker(), afterWicket.nonStriker())).contains(next.getBatter());
+            return;
+        }
+    }
+
+    private static List<Ball> append(List<Ball> before, Ball... more) {
+        List<Ball> all = new ArrayList<>(before);
+        for (Ball b : more) {
+            all.add(b);
+        }
+        return all;
     }
 }

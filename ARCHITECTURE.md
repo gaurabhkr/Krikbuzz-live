@@ -1,11 +1,11 @@
 # Architecture — Krikbuzz Live
 
-> Concise technical design. The full decision log, assumptions, and cost research live in `plan.md`; this file is the reference diagram + rationale for the walkthrough. Updated 2026-12-26 to match the shipped code.
+> Concise technical design. The full decision log, assumptions, and cost research live in `plan.md`; this file is the reference diagram + rationale for the walkthrough. Updated 2026-12-27 to match the shipped code.
 
 ## 1. Stack
 
 - **Backend:** Java 21, Spring Boot 4.2.x, Maven. One deployable jar that serves both the REST/WS API and the static frontend.
-- **Data:** PostgreSQL on **Neon** (no-expiry free tier) in prod; **H2 in-memory** (PostgreSQL compatibility mode) by default for zero-setup local dev. Flyway migrations (`V1`–`V4`) run at startup. Switched by env only: `DB_URL` / `DB_USER` / `DB_PASSWORD`.
+- **Data:** PostgreSQL on **Neon** (no-expiry free tier) in prod; **H2 in-memory** (PostgreSQL compatibility mode) by default for zero-setup local dev. Flyway migrations (`V1`–`V5`) run at startup. Switched by env only: `DB_URL` / `DB_USER` / `DB_PASSWORD`.
 - **Security:** Spring Security + JWT (`jjwt`), BCrypt. Roles `FAN` / `ADMIN` enforced server-side.
 - **Realtime:** native WebSockets (`TextWebSocketHandler`) — one hub, `broadcast(ball)` abstraction; replay cap `app.replay.max-balls` (`REPLAY_MAX_BALLS`, default 300).
 - **Rate/scale hook:** in-process today (chat rate limit, prediction locks, hub); Redis pub/sub is the documented path for 2+ instances.
@@ -17,8 +17,9 @@
 
 ```
 ┌───────────────────────────────┐
-│ Web client (mobile-first)     │  scoreboard, feed, predictions,
-│ vanilla JS SPA + WS client    │  leaderboard, chat, ask
+│ Web client (mobile-first)     │  scoreboard + striker/bowler strip, teams,
+│ vanilla JS SPA + WS client    │  charts, feed, full scorecard, predictions,
+│                               │  leaderboard, chat, ask
 └──────────────┬────────────────┘
                │ REST + WS (/ws?matchId=&since=)
 ┌──────────────▼────────────────┐
@@ -27,7 +28,9 @@
 │ ├─ WebSocket Hub              │  broadcast(ball) — in-process now, Redis later
 │ │   (sessions, replay, catch-up, cleanup)
 │ ├─ Ball Simulator (single writer, @Scheduled, 1 ball / 3s)
-│ ├─ ScorecardService           │  recomputes from balls (no drift)
+│ ├─ ScorecardService           │  recomputes from balls: scoreboard, batting/bowling
+│ │                             │  card, FOW, overs, current players, milestones
+│ ├─ Teams / InningsState       │  static squads; strike-rotation inference for sim
 │ ├─ PredictionService          │  lock + score
 │ ├─ ChatService                │  rate limit + moderation (422)
 │ └─ AI Service                 │  phrase-bank commentary, grounded ask, usage log
@@ -45,8 +48,9 @@
 
 - `users(id, email uniq, password_hash, name, role, created_at)`
 - `matches(id, status, current_innings, created_at)`
-- `balls(id, match_id, seq uniq per match, innings, over, ball_in_over, type, runs_off_bat, extras, total_runs, wicket, wicket_type, batter, bowler, created_at)` — index `(match_id, seq)`.
+- `balls(id, match_id, seq uniq per match, innings, over, ball_in_over, type, runs_off_bat, extras, total_runs, wicket, wicket_type, batter, bowler, milestone, created_at)` — index `(match_id, seq)`.
   - `seq` is monotonic per match **across innings** (1, 2, 3, …) — it is the replay cursor and is never reset. `id` is the DB key. Cricket numbering (`innings`, `over`, `ball_in_over`) resets each innings.
+  - `batter` is the striker at the time of the ball, `bowler` the bowler of that over; `milestone` (nullable, V5) carries a fifty / century / 3-wicket / 5-wicket alert raised by that ball. Squads and roles live in `Teams` (India bats, Australia bowls a 7-man attack); `InningsState` reconstructs striker/non-striker/next batter by replaying the innings, so no extra columns are needed.
 - `predictions(id, user_id, match_id, innings, over, bucket, created_at)` — unique `(user_id, match_id, innings, over)`.
 - `messages(id, user_id, match_id, text, status, created_at)`
 - `ai_usage_log(id, endpoint, model, prompt_tokens, completion_tokens, latency_ms, created_at)`
@@ -75,7 +79,7 @@ Over = 6 legal balls. Innings = 20 overs or 10 wickets. Auto-next innings in sam
 ## 6. AI design (best-effort, grounded, never blocks the feed)
 
 - **Commentary (LLM phrase bank, ADR-0002):** at startup a background thread asks the LLM for lines per ball archetype — one call each for 11 archetypes, spaced `AI_COMMENTARY_SPACING_MS` (default 6.5s) → ~11 calls, ~70s, under the 10 RPM free tier. `parseLines` keeps only placeholder-bearing, digit-free lines (≤6 per archetype). Each ball's line is then picked and filled **locally** from that bank with the real batter/bowler/runs → **zero LLM calls during play, broadcast never waits**. Missing key, quota failure, or unusable output → deterministic template lines for that archetype (always-on fallback).
-- **Ask (grounded pipeline):** classify intent → compute facts from DB → if an LLM key is configured, the LLM only formats those facts (number check against facts; mismatch → template) → template fallback. Unanswerable questions get a scripted refusal (200) rather than an invented number.
+- **Ask (grounded pipeline):** classify intent → compute facts from DB → if an LLM key is configured, the LLM only formats those facts (number check against facts; mismatch → template) → template fallback. Unanswerable questions get a scripted refusal (200) rather than an invented number. Intents: scoreboard, last-over runs, last-over run rate, player runs (`player_runs`), player bowling figures (`player_wickets`), top scorer, top wicket-taker, prediction leaderboard — player intents resolve squads via `Teams.mentionedIn` and read `ScorecardService.fullScorecard`.
 - **Moderation:** regex blocklist fast-path → HTTP 422, blocked messages are not persisted. LLM second-stage classification is not wired yet (stage 1 only).
 - **Usage / failure handling:** every LLM attempt (commentary bank, Ask) is logged to `ai_usage_log` (endpoint, model, prompt/completion tokens, latency); failed attempts log zero tokens. `LlmClient` returns `null` on error/quota/network so callers fall back to templates. There is no explicit %-of-quota guard yet.
 
@@ -90,7 +94,9 @@ Over = 6 legal balls. Innings = 20 overs or 10 wickets. Auto-next innings in sam
 | Single-writer simulator + `seq` spine | Guarantees no gaps/order inversion; replay keys off seq; monotonic across innings so `since=` never goes backwards |
 | Replay cap (`REPLAY_MAX_BALLS`, default 300) | Bounded replay payload + memory for a match that runs forever; old balls stay in DB for scorecard/Ask |
 | DB unique constraint for predictions | No doubles even under race |
-| Recompute scorecard from balls | No drift; correct overs/RR |
+| Recompute scorecard from balls | No drift; correct overs/RR; batting card, bowling figures, FOW, per-over summary and current players all derive from the same rows |
+| Infer strike rotation from ball rows (`InningsState`) | Realistic per-player stats without a new `nonStriker` column; one replay = one pass over the innings |
+| Milestone persisted on the ball (`balls.milestone`, V5) | Feed replay/reconnect re-renders the alert at the right place with no recompute; nullable, no backfill |
 | Hub behind `broadcast(ball)` | Honest scale story: Redis pub/sub for 2+ instances |
 
 ## 8. Scale / "what breaks at 100k fans"

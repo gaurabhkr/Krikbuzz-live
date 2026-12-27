@@ -87,6 +87,51 @@ class MatchApiTest {
     }
 
     @Test
+    void scorecardEndpointReturnsFullAggregates() throws Exception {
+        mvc.perform(get("/api/matches/demo/scorecard"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.matchId").value("demo"))
+                .andExpect(jsonPath("$.innings").value(1))
+                .andExpect(jsonPath("$.runs").exists())
+                .andExpect(jsonPath("$.wickets").exists())
+                .andExpect(jsonPath("$.batting").isArray())
+                .andExpect(jsonPath("$.bowling").isArray())
+                .andExpect(jsonPath("$.fallOfWickets").isArray())
+                .andExpect(jsonPath("$.overs").isArray())
+                .andExpect(jsonPath("$.current.striker.batter").exists())
+                .andExpect(jsonPath("$.current.nonStriker.batter").exists())
+                .andExpect(jsonPath("$.current.bowler.bowler").exists());
+
+        mvc.perform(get("/api/matches/demo/scorecard").param("innings", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.innings").value(1));
+
+        mvc.perform(get("/api/matches/demo/scorecard").param("innings", "0"))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(get("/api/matches/nope/scorecard"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void teamsEndpointReturnsBothSquads() throws Exception {
+        mvc.perform(get("/api/matches/demo/teams"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.matchId").value("demo"))
+                .andExpect(jsonPath("$.teamA.name").value("India"))
+                .andExpect(jsonPath("$.teamA.players.length()").value(12))
+                .andExpect(jsonPath("$.teamA.players[0].name").value("R Sharma"))
+                .andExpect(jsonPath("$.teamA.players[0].role").value("Batter"))
+                .andExpect(jsonPath("$.teamB.name").value("Australia"))
+                .andExpect(jsonPath("$.teamB.players.length()").value(12))
+                .andExpect(jsonPath("$.teamB.players[0].name").value("M Starc"))
+                .andExpect(jsonPath("$.teamB.players[0].role").value("Bowler"));
+
+        mvc.perform(get("/api/matches/nope/teams"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void simulateAsFanIsForbidden() throws Exception {
         mvc.perform(post("/api/matches/demo/simulate")
                         .header("Authorization", "Bearer " + fanToken())

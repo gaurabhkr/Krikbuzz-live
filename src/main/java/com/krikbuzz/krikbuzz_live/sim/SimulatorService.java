@@ -4,8 +4,11 @@ import com.krikbuzz.krikbuzz_live.common.ApiException;
 import com.krikbuzz.krikbuzz_live.match.Ball;
 import com.krikbuzz.krikbuzz_live.match.BallRepository;
 import com.krikbuzz.krikbuzz_live.match.BallType;
+import com.krikbuzz.krikbuzz_live.match.InningsState;
 import com.krikbuzz.krikbuzz_live.match.Match;
 import com.krikbuzz.krikbuzz_live.match.MatchRepository;
+import com.krikbuzz.krikbuzz_live.match.ScorecardService;
+import com.krikbuzz.krikbuzz_live.match.Teams;
 import com.krikbuzz.krikbuzz_live.match.WicketType;
 import com.krikbuzz.krikbuzz_live.ws.LiveMatchWsHandler;
 import java.util.List;
@@ -35,26 +38,21 @@ public class SimulatorService {
     public static final int WICKETS_PER_INNINGS = 10;
 
     private static final List<BallType> NON_LEGAL = List.of(BallType.WIDE, BallType.NO_BALL);
-    private static final String[] BATTER_NAMES = {
-        "R Sharma", "V Kohli", "B Rahul", "S Iyer", "H Pandya", "I Kishan",
-        "A Patel", "S Gill", "K Yadav", "M Siraj", "J Bumrah", "R Jadeja"
-    };
-    private static final String[] BOWLER_NAMES = {
-        "M Starc", "P Cummins", "G Maxwell", "S Smith", "D Warner", "A Zampa",
-        "J Hazlewood", "M Marsh", "T Head", "M Labuschagne", "A Carey", "N Lyon"
-    };
 
     private final BallRepository ballRepository;
     private final MatchRepository matchRepository;
     private final LiveMatchWsHandler hub;
+    private final ScorecardService scorecardService;
     private final TransactionTemplate transactionTemplate;
     private final Random random = new Random();
 
     public SimulatorService(BallRepository ballRepository, MatchRepository matchRepository,
-                            LiveMatchWsHandler hub, PlatformTransactionManager transactionManager) {
+                            LiveMatchWsHandler hub, PlatformTransactionManager transactionManager,
+                            ScorecardService scorecardService) {
         this.ballRepository = ballRepository;
         this.matchRepository = matchRepository;
         this.hub = hub;
+        this.scorecardService = scorecardService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -103,16 +101,25 @@ public class SimulatorService {
             legalBefore = 0;
         }
 
+        // Balls already bowled this innings: they reconstruct the players at the crease
+        // (and feed the milestone check) without any extra columns.
+        List<Ball> inningsBalls = ballRepository.findByMatchIdAndInningsOrderBySeqAsc(MATCH_ID, innings);
+
         Outcome outcome = roll(force);
         int overNumber = (int) (legalBefore / 6) + 1;
         int ballInOver = (int) (legalBefore % 6) + 1;
 
-        String batter = BATTER_NAMES[(seq - 1) % BATTER_NAMES.length];
-        String bowler = BOWLER_NAMES[(seq / 6) % BOWLER_NAMES.length];
+        // Realistic strike rotation: striker keeps strike, odd runs / end of over swap
+        // ends, a wicket brings the next batter in. Same bowler bowls the whole over
+        // (over N -> bowler index (N-1) mod squad size, so consecutive overs differ).
+        InningsState.State state = InningsState.atEnd(inningsBalls, Teams.BATTING_ORDER);
+        String batter = state.striker();
+        String bowler = Teams.bowlerForOver(overNumber);
 
         Ball ball = new Ball(MATCH_ID, seq, innings, overNumber, ballInOver,
                 outcome.type(), outcome.runsOffBat(), outcome.extras(), outcome.totalRuns(),
                 outcome.wicket(), outcome.wicketType(), batter, bowler);
+        ball.setMilestone(scorecardService.milestoneFor(ball, inningsBalls));
         Ball saved = ballRepository.save(ball);
 
         // Fan-out after persist; must never block or break the feed.

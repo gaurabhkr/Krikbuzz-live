@@ -84,6 +84,26 @@ public class MatchController {
         return chartService.charts(matchId, resolved);
     }
 
+    @GetMapping("/{matchId}/scorecard")
+    public ScorecardService.FullScorecard scorecard(@PathVariable String matchId,
+                                                    @RequestParam(required = false) Integer innings) {
+        Match match = requireMatch(matchId);
+        int resolved = innings == null ? match.getCurrentInnings() : innings;
+        if (resolved < 1) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "innings must be at least 1");
+        }
+        return scorecardService.fullScorecard(matchId, resolved);
+    }
+
+    @GetMapping("/{matchId}/teams")
+    public Map<String, Object> teams(@PathVariable String matchId) {
+        requireMatch(matchId);
+        return Map.of(
+                "matchId", matchId,
+                "teamA", Teams.TEAM_A,
+                "teamB", Teams.TEAM_B);
+    }
+
     @PostMapping("/{matchId}/simulate")
     @PreAuthorize("hasRole('ADMIN')")
     public Ball simulate(@PathVariable String matchId, @RequestBody(required = false) SimulateRequest request) {

@@ -46,7 +46,28 @@
           <span class="live-dot" aria-hidden="true"></span>
           <span id="scoreOvers">–</span> overs · RR <span id="scoreRR">–</span>
         </div>
+        <div id="playersStrip" class="players-strip" aria-label="Players at the crease" aria-live="polite">
+          <div class="player-chip">
+            <span class="player-tag">Striker</span>
+            <span id="stripStriker" class="player-figure">–</span>
+          </div>
+          <div class="player-chip">
+            <span class="player-tag">Bowler</span>
+            <span id="stripBowler" class="player-figure">–</span>
+          </div>
+        </div>
       </div>
+
+      <details id="teamsCard" class="section teams" open>
+        <summary class="teams-summary">
+          <span class="teams-title">Teams</span>
+          <span id="teamsMeta" class="teams-meta"></span>
+        </summary>
+        <p id="teamsError" class="error" role="alert" hidden></p>
+        <div id="teamsBody" class="teams-grid">
+          <p class="empty">Loading squads…</p>
+        </div>
+      </details>
 
       <section id="chartsCard" class="section charts" aria-labelledby="chartsTitle">
         <div class="section-head">
@@ -141,7 +162,7 @@
           <div class="section-head"><h2 id="askTitle">Ask the match</h2></div>
           <form id="askForm">
             <label for="askInput" class="sr-only">Ask a question about the match</label>
-            <input id="askInput" type="text" placeholder="e.g. What is the score?" required>
+            <input id="askInput" type="text" placeholder="e.g. Who is the top scorer? or How many runs did Kohli score?" required>
             <p id="askAnswer" class="answer" role="status" hidden></p>
             <button type="submit" class="primary">Ask</button>
           </form>
@@ -160,6 +181,46 @@
           </form>
         </section>
       </div>
+
+      <section id="scorecardCard" class="section scorecard-full" aria-labelledby="scorecardTitle">
+        <div class="section-head">
+          <h2 id="scorecardTitle">Scorecard</h2>
+          <span id="scorecardMeta" class="scorecard-meta"></span>
+        </div>
+        <p id="scorecardError" class="error" role="alert" hidden></p>
+        <div class="scorecard-grid">
+          <div class="score-block">
+            <h3>Batting</h3>
+            <div class="table-wrap">
+              <table id="battingTable" class="data-table">
+                <caption class="sr-only">Batting card</caption>
+                <thead><tr><th scope="col">Batter</th><th scope="col">Dismissal</th><th scope="col" class="num">R</th><th scope="col" class="num">B</th><th scope="col" class="num">4s</th><th scope="col" class="num">6s</th><th scope="col" class="num">SR</th></tr></thead>
+                <tbody><tr><td colspan="7" class="empty">Waiting for the first ball…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="score-block">
+            <h3>Bowling</h3>
+            <div class="table-wrap">
+              <table id="bowlingTable" class="data-table">
+                <caption class="sr-only">Bowling figures</caption>
+                <thead><tr><th scope="col">Bowler</th><th scope="col" class="num">O</th><th scope="col" class="num">M</th><th scope="col" class="num">R</th><th scope="col" class="num">W</th><th scope="col" class="num">Econ</th></tr></thead>
+                <tbody><tr><td colspan="6" class="empty">Waiting for the first ball…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="scorecard-rail">
+          <div class="score-block">
+            <h3>Fall of wickets</h3>
+            <ol id="fowList" class="rail-list"><li class="empty">No wickets yet.</li></ol>
+          </div>
+          <div class="score-block">
+            <h3>Over by over</h3>
+            <ol id="oversList" class="rail-list"><li class="empty">No overs yet.</li></ol>
+          </div>
+        </div>
+      </section>
 
       <p id="connectionBadge" class="connection" role="status">connecting…</p>
       <button id="adminSimulate" class="admin" hidden>Force a six (admin)</button>

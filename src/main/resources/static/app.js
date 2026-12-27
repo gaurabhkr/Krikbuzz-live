@@ -16,6 +16,9 @@ const state = {
   currentInnings: 1,
   charts: null,
   chartsReq: 0,
+  teams: null,
+  currentPlayers: null,
+  scorecardReq: 0,
 };
 
 /* ---------- small helpers ---------- */
@@ -117,7 +120,7 @@ async function initApp() {
   renderAuthArea();
   loadOverSelect();
   // Catch-up first (REST), then connect WS for live frames only.
-  await Promise.all([refreshScoreboard(), refreshLeaderboard(), refreshChat(), backfillFeed()]);
+  await Promise.all([refreshScoreboard(), refreshLeaderboard(), refreshChat(), backfillFeed(), loadTeams()]);
   connectWs();
 }
 
@@ -162,6 +165,7 @@ async function refreshScoreboard() {
       overSelect.value = String(sb.overNumber);
     }
     refreshCharts();
+    refreshScorecard();
   } catch (err) {
     $("scoreRuns").textContent = "–";
     setMessage($("predictionMessage"), "Scoreboard unavailable: " + err.message, "error");
@@ -465,6 +469,220 @@ function renderBattersTable(data) {
   }));
 }
 
+/* ---------- teams (static squads, both teams in tables) ----------
+   GET /api/matches/{id}/teams returns the two fixed 12-player squads; the rows
+   for the current striker / non-striker / bowler are highlighted from the
+   scorecard's `current` block. */
+async function loadTeams() {
+  try {
+    const data = await api("/matches/" + MATCH + "/teams");
+    state.teams = data;
+    setMessage($("teamsError"), "", "");
+    renderTeams();
+  } catch (err) {
+    setMessage($("teamsError"), "Teams unavailable: " + err.message, "error");
+  }
+}
+
+function renderTeams() {
+  const host = $("teamsBody");
+  if (!state.teams || !host) return;
+  const teams = [state.teams.teamA, state.teams.teamB];
+  $("teamsMeta").textContent = teams.map((t) => t.name).join(" vs ");
+  host.replaceChildren(...teams.map((team) => {
+    const block = document.createElement("div");
+    block.className = "team-block";
+    const h3 = document.createElement("h3");
+    h3.textContent = team.name;
+    const wrap = document.createElement("div");
+    wrap.className = "table-wrap";
+    const table = document.createElement("table");
+    table.className = "data-table team-table";
+    const thead = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    [["Player", ""], ["Role", ""], ["Status", "num"]].forEach(([label, cls]) => {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.textContent = label;
+      if (cls) th.className = cls;
+      headRow.appendChild(th);
+    });
+    thead.appendChild(headRow);
+    const tbody = document.createElement("tbody");
+    (team.players || []).forEach((p) => {
+      const tr = document.createElement("tr");
+      tr.dataset.player = p.name;
+      const name = document.createElement("th");
+      name.scope = "row";
+      name.textContent = p.name;
+      const role = document.createElement("td");
+      role.textContent = p.role;
+      const status = document.createElement("td");
+      status.className = "team-status num";
+      tr.append(name, role, status);
+      tbody.appendChild(tr);
+    });
+    table.append(thead, tbody);
+    wrap.appendChild(table);
+    block.append(h3, wrap);
+    return block;
+  }));
+  applyTeamHighlights(state.currentPlayers);
+}
+
+function applyTeamHighlights(current) {
+  const host = $("teamsBody");
+  if (!host || !state.teams) return;
+  const striker = current && current.striker ? current.striker.batter : null;
+  const nonStriker = current && current.nonStriker ? current.nonStriker.batter : null;
+  const bowler = current && current.bowler ? current.bowler.bowler : null;
+  host.querySelectorAll("tr[data-player]").forEach((tr) => {
+    const name = tr.dataset.player;
+    let label = "";
+    let cls = "";
+    if (name === striker) { label = "striker"; cls = "is-striker"; }
+    else if (name === nonStriker) { label = "non-striker"; cls = "is-nonstriker"; }
+    else if (name === bowler) { label = "bowler"; cls = "is-bowler"; }
+    tr.classList.toggle("is-striker", cls === "is-striker");
+    tr.classList.toggle("is-nonstriker", cls === "is-nonstriker");
+    tr.classList.toggle("is-bowler", cls === "is-bowler");
+    const status = tr.querySelector(".team-status");
+    if (status) status.textContent = label || "–";
+  });
+}
+
+/* ---------- scorecard (batting card, bowling figures, FOW, over by over) ----------
+   GET /api/matches/{id}/scorecard?innings= is recomputed from the DB (not the
+   capped replay list) and refreshed on every ball. */
+async function refreshScorecard() {
+  const innings = state.currentInnings;
+  const req = (state.scorecardReq = (state.scorecardReq || 0) + 1);
+  try {
+    const data = await api("/matches/" + MATCH + "/scorecard?innings=" + innings);
+    if (req !== state.scorecardReq || data.innings !== state.currentInnings) return;
+    setMessage($("scorecardError"), "", "");
+    renderScorecard(data);
+  } catch (err) {
+    if (req !== state.scorecardReq) return;
+    setMessage($("scorecardError"), "Scorecard unavailable: " + err.message, "error");
+  }
+}
+
+function scoreCell(tag, text, cls) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  el.textContent = text;
+  return el;
+}
+
+function rowHeader(text) {
+  const th = scoreCell("th", text);
+  th.scope = "row";
+  return th;
+}
+
+function emptyTableRow(tbody, colspan, text) {
+  const tr = document.createElement("tr");
+  const td = scoreCell("td", text, "empty");
+  td.colSpan = colspan;
+  tr.appendChild(td);
+  tbody.replaceChildren(tr);
+}
+
+function renderScorecard(data) {
+  state.currentPlayers = data.current || null;
+  renderPlayerStrip(data.current);
+  applyTeamHighlights(data.current);
+  $("scorecardMeta").textContent = "Innings " + data.innings + " · " + data.runs + "/" + data.wickets
+    + " after " + ((data.overNumber - 1) + "." + data.ballInOver) + " overs";
+  renderBattingCard(data.batting || []);
+  renderBowlingCard(data.bowling || []);
+  renderFallOfWickets(data.fallOfWickets || []);
+  renderOverSummary(data.overs || []);
+}
+
+function renderPlayerStrip(current) {
+  const striker = current && current.striker;
+  const bowler = current && current.bowler;
+  $("stripStriker").textContent = striker
+    ? striker.batter + " " + striker.runs + (striker.notOut ? "*" : "") + " (" + striker.balls + ")"
+    : "–";
+  $("stripBowler").textContent = bowler
+    ? bowler.bowler + " " + bowler.wickets + "/" + bowler.runsConceded + " (" + bowler.overs + " ov)"
+    : "–";
+}
+
+function renderBattingCard(rows) {
+  const tbody = $("battingTable").querySelector("tbody");
+  if (!rows.length) { emptyTableRow(tbody, 7, "Waiting for the first ball…"); return; }
+  const current = state.currentPlayers;
+  const striker = current && current.striker ? current.striker.batter : null;
+  const nonStriker = current && current.nonStriker ? current.nonStriker.batter : null;
+  tbody.replaceChildren(...rows.map((b) => {
+    const tr = document.createElement("tr");
+    if (b.batter === striker) tr.classList.add("is-striker");
+    else if (b.batter === nonStriker) tr.classList.add("is-nonstriker");
+    tr.append(
+      rowHeader(b.batter),
+      scoreCell("td", b.dismissal, "dismissal"),
+      scoreCell("td", String(b.runs), "num"),
+      scoreCell("td", String(b.balls), "num"),
+      scoreCell("td", String(b.fours), "num"),
+      scoreCell("td", String(b.sixes), "num"),
+      scoreCell("td", b.strikeRate.toFixed(1), "num"),
+    );
+    return tr;
+  }));
+}
+
+function renderBowlingCard(rows) {
+  const tbody = $("bowlingTable").querySelector("tbody");
+  if (!rows.length) { emptyTableRow(tbody, 6, "Waiting for the first ball…"); return; }
+  tbody.replaceChildren(...rows.map((b) => {
+    const tr = document.createElement("tr");
+    tr.append(
+      rowHeader(b.bowler),
+      scoreCell("td", b.overs, "num"),
+      scoreCell("td", String(b.maidens), "num"),
+      scoreCell("td", String(b.runsConceded), "num"),
+      scoreCell("td", String(b.wickets), "num"),
+      scoreCell("td", b.economy.toFixed(2), "num"),
+    );
+    return tr;
+  }));
+}
+
+function renderFallOfWickets(rows) {
+  const ol = $("fowList");
+  if (!rows.length) { ol.replaceChildren(emptyItem("No wickets yet.")); return; }
+  ol.replaceChildren(...rows.map((f) => {
+    const li = document.createElement("li");
+    li.className = "is-wicket";
+    li.append(
+      scoreCell("span", f.wicket + "-" + f.score, "rail-lead"),
+      scoreCell("span", "(" + f.batter + ", " + f.dismissal + ", " + f.over + " ov)", "rail-sub"),
+    );
+    return li;
+  }));
+}
+
+function renderOverSummary(rows) {
+  const ol = $("oversList");
+  if (!rows.length) { ol.replaceChildren(emptyItem("No overs yet.")); return; }
+  ol.replaceChildren(...rows.map((o) => {
+    const li = document.createElement("li");
+    if (o.wickets > 0) li.classList.add("is-wicket");
+    li.append(
+      scoreCell("span", "Ov " + o.over, "rail-lead"),
+      scoreCell("span", o.runs + (o.runs === 1 ? " run" : " runs")
+        + (o.extras > 0 ? " (" + o.extras + " ex)" : ""), "rail-sub"),
+    );
+    if (o.wickets > 0) li.appendChild(scoreCell("span", o.wickets + (o.wickets === 1 ? " wkt" : " wkts"), "rail-wkt"));
+    li.appendChild(scoreCell("span", o.bowler || "–", "rail-sub"));
+    return li;
+  }));
+}
+
 // Re-render charts at the new width when the viewport changes (no animation).
 let chartsResizeTimer = null;
 window.addEventListener("resize", () => {
@@ -502,6 +720,13 @@ function appendFeed(ball, opts = {}) {
   if (outcomeCls) li.classList.add(outcomeCls);
   li.append(seq, text);
   feed.insertBefore(li, feed.firstChild);
+  // Milestone alerts (fifty / century / three-wicket haul) get their own row above the ball.
+  if (ball.milestone) {
+    const alert = document.createElement("li");
+    alert.className = "milestone";
+    alert.textContent = ball.milestone;
+    feed.insertBefore(alert, feed.firstChild);
+  }
   while (feed.children.length > 50) feed.lastChild.remove();
   if (ball.seq > state.lastSeq) {
     state.lastSeq = ball.seq;
