@@ -6,7 +6,7 @@ A full live-cricket platform: ball-by-ball simulator, realtime WebSocket scorebo
 >
 > **Live link:** <https://krikbuzz-live-kvyl.onrender.com> (Render free Web Service + Neon Postgres; auto-deploys from `main`).
 >
-> **Login for reviewers:** fan — `fan@krikbuzz.dev` / `fanpass123` · admin — `admin@krikbuzz.dev` / `adminpass123` (more in [Test logins](#test-logins)).
+> **Reviewer access:** seeded demo accounts are scoped to the deployed environment (not published in this README). Ask the maintainer for credentials, or sign up with any new email on the live site.
 
 ---
 
@@ -21,7 +21,6 @@ A full live-cricket platform: ball-by-ball simulator, realtime WebSocket scorebo
 - [Data model](#data-model)
 - [Tech stack](#tech-stack)
 - [Quickstart (local dev)](#quickstart-local-dev)
-- [Test logins](#test-logins)
 - [Configuration](#configuration)
 - [API reference](#api-reference)
 - [WebSocket protocol](#websocket-protocol)
@@ -291,19 +290,6 @@ Run the tests:
 
 ---
 
-## Test logins (seeded on first boot)
-
-| Role | Email | Password |
-|------|-------|----------|
-| Admin | `admin@krikbuzz.dev` | `adminpass123` |
-| Fan | `fan@krikbuzz.dev` | `fanpass123` |
-| Fan | `fan2@krikbuzz.dev` | `fanpass123` |
-| Fan | `fan3@krikbuzz.dev` | `fanpass123` |
-
-Any new signup is a `fan`. Admin-only `/simulate` lets you force a wicket or six on demand.
-
----
-
 ## Configuration
 
 All env vars are optional — sensible local dev defaults exist. Copy `.env.example` → `.env` locally, or set these in your host / deploy platform.
@@ -349,10 +335,10 @@ All endpoints live under `/api`. Uniform error contract: `{"error":"message"}` w
 ### Examples
 
 ```bash
-# Login
+# Login (use a valid account)
 curl -X POST localhost:8080/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"fan@krikbuzz.dev","password":"fanpass123"}'
+  -d '{"email":"you@example.com","password":"yourpassword"}'
 # → {"token":"eyJ...","user":{...}}
 
 # Predict over 3 (bucket 1 = 6-10 runs)
