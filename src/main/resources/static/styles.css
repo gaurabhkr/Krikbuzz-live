@@ -138,7 +138,10 @@ main { max-width: var(--maxw); margin: 0 auto; padding: var(--space-3) 1.5rem; }
 }
 
 /* ---------- grid ---------- */
-.grid { display: grid; grid-template-columns: 1fr; gap: var(--space-2) var(--space-3); }
+/* Row/column gaps handle spacing inside the grid; the grid itself carries the
+   bottom margin so the next card (Scorecard) never touches the Fan chat card. */
+.grid { display: grid; grid-template-columns: 1fr; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-2); }
+.grid > .section { margin-bottom: 0; }
 @media (min-width: 860px) {
   .grid { grid-template-columns: 1fr 1fr; column-gap: 1.5rem; }
 }
