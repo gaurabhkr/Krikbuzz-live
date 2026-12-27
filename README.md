@@ -5,6 +5,8 @@ A full live-cricket platform: ball-by-ball simulator, realtime WebSocket scorebo
 > **Status:** Phases A–F complete (auth, live engine, realtime hub, predictions/chat, AI, frontend) + UI polish + realtime chat broadcast. **Phase G** (docs, deploy, live verification) in progress.
 >
 > **Live link:** <https://krikbuzz-live-kvyl.onrender.com> (Render free Web Service + Neon Postgres; auto-deploys from `main`).
+>
+> **Login for reviewers:** fan — `fan@krikbuzz.dev` / `fanpass123` · admin — `admin@krikbuzz.dev` / `adminpass123` (more in [Test logins](#test-logins)).
 
 ---
 
