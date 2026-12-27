@@ -4,6 +4,10 @@ A full live-cricket platform: ball-by-ball simulator, realtime WebSocket scorebo
 
 > **Status:** Phases A–F complete (auth, live engine, realtime hub, predictions/chat, AI, frontend) + UI polish + realtime chat broadcast. **Phase G** (docs, deploy, live verification) in progress.
 
+![Krikbuzz Live match centre — live scoreboard, match charts, live feed, predictions, fan chat and full scorecard](docs/screenshot.png)
+
+*Live match centre: hero scoreboard, team squads, inline-SVG match charts, live feed, predictions, fan chat and the full scorecard.*
+
 ---
 
 ## Table of contents
