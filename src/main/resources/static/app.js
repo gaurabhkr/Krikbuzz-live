@@ -793,6 +793,56 @@ function closeWs() {
 const PRED_MAX_OVER = 20;
 let predBusy = false;
 
+/* Info popover: expands on hover (or keyboard focus) of the (i) and stays open
+   while the pointer is over the box; leaves / outside tap / Escape close it.
+   Touch has no hover, so a tap opens it and tapping elsewhere closes it. */
+(function initPredInfo() {
+  const btn = $("predInfoBtn");
+  const box = $("predInfoBox");
+  if (!btn || !box) return;
+  const wrap = btn.closest(".pred-head") || btn.parentElement;
+  let escSuppressed = false;
+  const isOpen = () => !box.hidden;
+  const setOpen = (open) => {
+    box.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+  };
+  const open = () => {
+    escSuppressed = false;
+    if (!isOpen()) setOpen(true);
+  };
+  const close = () => {
+    if (isOpen()) setOpen(false);
+  };
+
+  wrap.addEventListener("pointerenter", (e) => {
+    if (e.pointerType !== "touch") open();
+  });
+  wrap.addEventListener("pointerleave", (e) => {
+    if (e.pointerType !== "touch") close();
+  });
+  btn.addEventListener("focus", () => {
+    if (!escSuppressed) open();
+  });
+  wrap.addEventListener("focusout", (e) => {
+    if (!wrap.contains(e.relatedTarget)) close();
+  });
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    open();
+  });
+  document.addEventListener("pointerdown", (e) => {
+    if (isOpen() && !wrap.contains(e.target)) close();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && isOpen()) {
+      escSuppressed = true;
+      close();
+      btn.focus();
+    }
+  });
+})();
+
 function updatePredSubmit() {
   const hasOpen = Array.from($("predOver").options).some((o) => !o.disabled);
   $("predSubmit").disabled = predBusy || !hasOpen;

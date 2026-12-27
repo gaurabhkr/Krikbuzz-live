@@ -253,8 +253,51 @@ button.link-btn {
 .connection.offline { color: var(--bad); border-color: var(--bad); }
 
 /* ---------- prediction card ---------- */
-.pred-help { margin: -0.35rem 0 0.15rem; font-size: 0.86rem; color: var(--muted); line-height: 1.5; }
-.pred-help strong { color: var(--text); font-weight: 600; }
+.pred-head { position: relative; align-items: center; justify-content: flex-start; }
+/* Bare (i) glyph — no border/ring around it; the SVG's own circle is the icon. */
+.info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  padding: 0;
+  margin-left: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 160ms ease, transform 160ms ease;
+}
+.info-btn:hover, .info-btn[aria-expanded="true"] { color: var(--accent-strong); }
+.info-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+.info-btn:focus:not(:focus-visible) { outline: none; }
+.info-pop {
+  position: absolute;
+  top: calc(100% + 0.45rem);
+  right: 0;
+  z-index: 20;
+  width: min(19rem, calc(100vw - 4rem));
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  animation: infoPop 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.info-pop[hidden] { display: none; }
+/* Invisible bridge over the gap so the pointer can travel from the (i) to the box
+   without leaving the hover area and closing it. */
+.info-pop::before { content: ""; position: absolute; left: 0; right: 0; top: -0.6rem; height: 0.6rem; }
+.info-pop strong { color: var(--accent-strong); font-weight: 600; }
+@keyframes infoPop {
+  from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
 .field { display: flex; flex-direction: column; gap: 0.35rem; }
 .field-hint { margin: 0; font-size: 0.76rem; line-height: 1.4; color: var(--muted); transition: color 160ms ease; }
 .field-hint.is-locked { color: var(--gold); }

@@ -3,6 +3,8 @@
 A full live-cricket platform: ball-by-ball simulator, realtime WebSocket scoreboard, fan predictions with a live leaderboard, realtime moderated chat, and grounded AI commentary + "Ask the match" — all in one Spring Boot jar.
 
 > **Status:** Phases A–F complete (auth, live engine, realtime hub, predictions/chat, AI, frontend) + UI polish + realtime chat broadcast. **Phase G** (docs, deploy, live verification) in progress.
+>
+> **Live link:** <https://krikbuzz-live-kvyl.onrender.com> (Render free Web Service + Neon Postgres; auto-deploys from `main`).
 
 ---
 
@@ -51,15 +53,38 @@ The demo match self-heals: if it's missing on boot it's re-seeded, innings rotat
 
 ## Features
 
+### Main features (required by the problem statement)
+
+The mandatory M1–M7 requirements from the statement, all implemented:
+
 | # | Feature | How it works |
 |---|---------|--------------|
-| M1 | Auth & roles | Signup/login with JWT; roles `fan` / `admin` enforced server-side. Admin-only `POST /api/matches/{id}/simulate`. |
-| M2 | Live scorecard | Every delivery stored with a monotonic `seq`; runs, wickets, **legal** overs and run rate recomputed from balls. Full scorecard: batting card (runs, balls, 4s, 6s, SR, dismissal), bowling figures (O, M, R, W, economy), fall of wickets, over-by-over summary, current striker/non-striker/bowler, fifty/century/3-wicket milestone alerts. Realistic striker rotation and a 7-man bowling attack. |
-| M3 | Realtime feed | WebSocket fan-out <1s per ball; reconnect replays missed balls in order via `since`. |
-| M4 | Predictions | Pick a runs bucket (`0–5 / 6–10 / 11+`) per over; locked when the over starts; 10 pts exact / 3 pts adjacent; live leaderboard. |
-| M5 | Fan chat | Realtime broadcast over the same socket; rate limit 5 msgs/10s (429); moderation blocks abuse with **422** (not persisted). |
-| M6 | AI | One commentary line per ball (phrase-bank + optional LLM enrichment, never blocking the feed); grounded "Ask the match" that never invents numbers. |
-| M7 | Quality | Mobile-responsive UI; visible loading/empty/error states; keyboard + screen-reader basics. |
+| M1 | Auth & roles | Signup/login with `{email, password, name}` → JWT; roles `fan` / `admin` enforced server-side (`@PreAuthorize`); admin-only `POST /api/matches/{id}/simulate`. Passwords hashed with BCrypt, uniform `{"error":"…"}` contract. |
+| M2 | Live scorecard | A ball simulator produces one delivery every ~3s forever for the `demo` match; every delivery is stored with a monotonic `seq`. Runs, wickets, **legal-ball** overs and run rate are recomputed from balls (never drift). |
+| M3 | Realtime feed (WebSocket) | Native WebSocket hub fans every ball out to all connected clients within <1s. On reconnect the client sends its last `seq` and receives every missed ball in order before live ones — no gaps, no duplicates, no reordering. |
+| M4 | Predictions | Before each over, pick the runs bucket (`0–5 / 6–10 / 11+`). Locked at the over's first legal ball; one prediction per fan per over (DB unique); locked / duplicate → **409**; scoring 10 pts exact / 3 pts adjacent; live leaderboard with fan names, auto-refreshing as overs finish. |
+| M5 | Fan chat | Realtime per-match chat over the same socket (instant broadcast to all fans). Rate limit 5 messages / 10s → **429**; abuse moderation blocks the message with **HTTP 422** and does not persist it. |
+| M6 | AI | (a) One commentary line per ball generated from the ball data only (LLM-written phrase bank + deterministic template fallback), with **zero LLM calls on the hot path**, so the feed is never blocked. (b) Grounded "Ask the match": intent → compute from DB → LLM formats only → number verification → template fallback; refuses questions the data can't answer and never invents numbers. |
+| M7 | Product quality | Responsive mobile UI (verified at 390px with no horizontal overflow); visible loading / empty / error states; keyboard focus styles, labels, `aria-live` regions and screen-reader tables. |
+
+### Additional features we added
+
+Beyond the statement — added for realism, product feel and the AI-judgement rubric:
+
+- **Realistic T20 simulator** — full cricket rules (wides, no-balls, byes, leg-byes, wickets), India vs Australia squads with roles, a 7-man bowling attack, striker/non-striker rotation inferred from the ball history (`InningsState`), 20 overs or 10 wickets per innings, and automatic roll-over to the next innings.
+- **Full cricket scorecard** — batting card (runs, balls, 4s, 6s, SR, dismissal), bowling figures (O, M, R, W, economy), fall of wickets, over-by-over summary, and current batters/bowler.
+- **Player context strip** — live striker and bowler chips on the hero scoreboard, with the active batters and bowler highlighted in the squads card.
+- **Team squads card** — both line-ups (India, Australia) with roles, open all the time and lit up in real time.
+- **Match charts (inline SVG, no chart library)** — runs per over (Manhattan), cumulative run worm, current vs required run rate, and batter run breakdown, with accessible screen-reader data tables.
+- **Milestone alerts** — fifty / century / 3-wicket haul rows highlighted in gold in the live feed.
+- **Ask the match: extra intents** — "How many runs did Kohli score?", "How many wickets does Starc have?", top scorer, top wicket-taker, runs and run rate in the last over, and the prediction leaderboard — all grounded in stored data.
+- **Prediction section UX** — an info `(i)` popover explaining the rules, a dynamic hint, in-progress over shown as locked with the next open over preselected, range-picker cards, save/error animations, leaderboard highlight for the signed-in fan, and automatic leaderboard refresh when an over ends.
+- **Replay cap for free-tier limits** — REST and WebSocket catch-up return at most the latest 300 balls (`REPLAY_MAX_BALLS`) so first-time visitors and Render's bandwidth stay bounded while the scorecard remains exact.
+- **Chat sender names** — messages show the fan's display name instead of `User #id`, in both history and live broadcasts.
+- **AI judgement / observability** — every LLM attempt (success or failure) is logged to `ai_usage_log`; the phrase bank rejects lines with invented digits or missing placeholders; no key or quota error falls back to templates cleanly.
+- **Design system & motion** — dark, accessible design tokens (`DESIGN.md`), CSS animations + optional GSAP layer, all disabled under `prefers-reduced-motion`.
+
+**Not yet implemented from the "good-to-have / bonus" list:** Redis pub/sub hub for multi-instance scaling (design documented in `ARCHITECTURE.md`; single-instance hub with a `broadcast(ball)` abstraction today), AI innings summary, PWA offline mode, push notifications, voice Ask, and LLM second-stage chat moderation (regex blocklist only today).
 
 ---
 
@@ -383,7 +408,7 @@ Ball frames carry the ball JSON with a `commentary` field. Chat messages arrive 
 
 - Rate limit: 5 messages / 10s per user → `429`.
 - Regex blocklist fast-path → `422` and **not persisted**.
-- LLM second-stage moderation is not wired yet (regex stage 1 only; functionally qualifies as AI moderation in the brief).
+- LLM second-stage moderation is **not wired yet** — today only the instant regex blocklist (stage 1) runs before a message is accepted or rejected with 422.
 
 ### AI (commentary + Ask)
 
