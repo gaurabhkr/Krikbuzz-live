@@ -19,9 +19,17 @@ const state = {
   teams: null,
   currentPlayers: null,
   scorecardReq: 0,
+  overKey: null,
+  lbPoints: {},
 };
 
 /* ---------- small helpers ---------- */
+/* Cricket overs notation: completed overs + balls bowled in the current over.
+   The backend's overNumber/ballInOver point at the NEXT ball (1-based), so the
+   display subtracts one from each: 6 legal balls → overNumber 2, ballInOver 1 → "1.0". */
+function oversText(overNumber, ballInOver) {
+  return (overNumber - 1) + "." + (ballInOver - 1);
+}
 async function api(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
   if (state.token) headers.Authorization = "Bearer " + state.token;
@@ -40,6 +48,13 @@ function setMessage(el, text, kind) {
   el.textContent = text;
   el.hidden = !text;
   el.className = kind || "message";
+}
+
+/* setMessage + a one-shot CSS animation (pop for success, shake for errors). */
+function flashMessage(el, text, kind) {
+  setMessage(el, text, kind);
+  void el.offsetWidth; // restart the animation on repeated messages
+  el.classList.add(kind === "error" ? "is-error" : "is-saved");
 }
 
 /* ---------- auth ---------- */
@@ -118,7 +133,6 @@ async function initApp() {
     /* keep cached */
   }
   renderAuthArea();
-  loadOverSelect();
   // Catch-up first (REST), then connect WS for live frames only.
   await Promise.all([refreshScoreboard(), refreshLeaderboard(), refreshChat(), backfillFeed(), loadTeams()]);
   connectWs();
@@ -140,33 +154,30 @@ async function backfillFeed() {
 }
 
 async function refreshScoreboard() {
+  // Only the newest refresh may render: overlapping calls (boot + WS + a 409 retry)
+  // can resolve out of order, which would flash stale overs/score and rebuild the
+  // over picker from an older state.
+  const req = (state.scoreReq = (state.scoreReq || 0) + 1);
   try {
     const match = await api("/matches/" + MATCH);
+    if (req !== state.scoreReq) return;
     const sb = match.scoreboard;
     $("scoreRuns").textContent = sb.runs;
     $("scoreWickets").textContent = sb.wickets;
     // Overs label computed from parts (record methods aren't serialized).
-    $("scoreOvers").textContent = (sb.overNumber - 1) + "." + sb.ballInOver;
+    $("scoreOvers").textContent = oversText(sb.overNumber, sb.ballInOver);
     $("scoreRR").textContent = Number(sb.runRate).toFixed(2);
     // Predictions are for the current innings' upcoming overs.
     state.currentInnings = match.currentInnings || 1;
-    const overSelect = $("predOver");
-    if (overSelect.dataset.innings !== String(state.currentInnings)) {
-      overSelect.dataset.innings = String(state.currentInnings);
-      overSelect.replaceChildren();
-    }
-    if (overSelect.options.length === 0) {
-      for (let o = sb.overNumber; o <= 20; o++) {
-        const opt = document.createElement("option");
-        opt.value = o;
-        opt.textContent = "Over " + o;
-        overSelect.appendChild(opt);
-      }
-      overSelect.value = String(sb.overNumber);
-    }
+    syncPredictionOvers(sb);
+    // A new over (or innings) just began, so the previous over is final: rescore.
+    const overKey = state.currentInnings + ":" + sb.overNumber;
+    if (state.overKey && state.overKey !== overKey) refreshLeaderboard();
+    state.overKey = overKey;
     refreshCharts();
     refreshScorecard();
   } catch (err) {
+    if (req !== state.scoreReq) return;
     $("scoreRuns").textContent = "–";
     setMessage($("predictionMessage"), "Scoreboard unavailable: " + err.message, "error");
   }
@@ -594,7 +605,7 @@ function renderScorecard(data) {
   renderPlayerStrip(data.current);
   applyTeamHighlights(data.current);
   $("scorecardMeta").textContent = "Innings " + data.innings + " · " + data.runs + "/" + data.wickets
-    + " after " + ((data.overNumber - 1) + "." + data.ballInOver) + " overs";
+    + " after " + oversText(data.overNumber, data.ballInOver) + " overs";
   renderBattingCard(data.batting || []);
   renderBowlingCard(data.bowling || []);
   renderFallOfWickets(data.fallOfWickets || []);
@@ -773,19 +784,110 @@ function closeWs() {
   if (state.ws) { state.ws.onclose = null; state.ws.close(); state.ws = null; }
 }
 
-/* ---------- predictions ---------- */
+/* ---------- predictions ----------
+   Overs are 1-based integers in the API. The scoreboard's overNumber/ballInOver
+   point at the NEXT ball, so the current over has started once ballInOver > 1
+   (at least one legal ball bowled in it). The dropdown only offers open overs;
+   the in-progress over stays listed but disabled so it is obvious why it can't
+   be picked (rather than letting the user pick it and hit a 409). */
+const PRED_MAX_OVER = 20;
+let predBusy = false;
+
+function updatePredSubmit() {
+  const hasOpen = Array.from($("predOver").options).some((o) => !o.disabled);
+  $("predSubmit").disabled = predBusy || !hasOpen;
+}
+
+function syncPredictionOvers(sb) {
+  const sel = $("predOver");
+  const innings = String(state.currentInnings);
+  const overNumber = sb.overNumber;
+  const started = sb.ballInOver > 1;
+  const complete = sb.inningsComplete === true || overNumber > PRED_MAX_OVER;
+  const key = innings + ":" + overNumber + ":" + (started ? 1 : 0) + ":" + (complete ? 1 : 0);
+  if (sel.dataset.key === key) return;
+  const sameInnings = sel.dataset.innings === innings;
+  const prev = sameInnings ? sel.value : "";
+  sel.dataset.key = key;
+  sel.dataset.innings = innings;
+
+  sel.replaceChildren();
+  let firstOpen = null;
+  if (!complete) {
+    for (let o = Math.max(1, overNumber); o <= PRED_MAX_OVER; o++) {
+      const opt = document.createElement("option");
+      opt.value = String(o);
+      if (o === overNumber && started) {
+        opt.disabled = true;
+        opt.textContent = "Over " + o + " · in progress (locked)";
+      } else if (o === overNumber) {
+        opt.textContent = "Over " + o + " · open now";
+      } else {
+        opt.textContent = "Over " + o + " · open";
+      }
+      if (!opt.disabled && firstOpen === null) firstOpen = o;
+      sel.appendChild(opt);
+    }
+  }
+
+  const hint = $("predOverHint");
+  if (firstOpen === null) {
+    const opt = document.createElement("option");
+    opt.disabled = true;
+    opt.textContent = "No overs left this innings";
+    sel.appendChild(opt);
+    hint.textContent = complete
+      ? "Innings complete — wait for the next innings to predict again."
+      : "No overs left to predict in this innings.";
+    hint.classList.add("is-locked");
+  } else {
+    if (started) {
+      hint.textContent = "Over " + overNumber + " has started and is locked. Next open over: Over " + firstOpen + ".";
+      hint.classList.add("is-locked");
+    } else {
+      hint.textContent = "Over " + overNumber + " is open now — it locks at its first legal ball.";
+      hint.classList.remove("is-locked");
+    }
+    if (prev && Number(prev) >= firstOpen && Number(prev) <= PRED_MAX_OVER) sel.value = prev;
+    else sel.value = String(firstOpen);
+  }
+  updatePredSubmit();
+  // Subtle pulse whenever the open-over window moves (new over / new innings).
+  sel.classList.remove("is-fresh");
+  void sel.offsetWidth;
+  sel.classList.add("is-fresh");
+}
+
 $("predictionForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const sel = $("predOver");
+  const over = parseInt(sel.value, 10);
+  if (!over) return;
   const bucket = document.querySelector('input[name="bucket"]:checked').value;
+  const msg = $("predictionMessage");
+  predBusy = true;
+  updatePredSubmit();
   try {
     await api("/matches/" + MATCH + "/predictions", {
       method: "POST",
-      body: JSON.stringify({ innings: state.currentInnings, over: parseInt($("predOver").value, 10), bucket: parseInt(bucket, 10) }),
+      body: JSON.stringify({ innings: state.currentInnings, over, bucket: parseInt(bucket, 10) }),
     });
-    setMessage($("predictionMessage"), "Prediction saved!", "message");
+    flashMessage(msg, "Prediction saved for Over " + over + "!", "message");
+    const card = $("predictionCard");
+    card.classList.remove("is-saved");
+    void card.offsetWidth;
+    card.classList.add("is-saved");
+    // One shot per over: move the picker on to the next open over.
+    const next = Array.from(sel.options).find((o) => !o.disabled && Number(o.value) > over);
+    if (next) sel.value = next.value;
     refreshLeaderboard();
   } catch (err) {
-    setMessage($("predictionMessage"), err.message, "error");
+    flashMessage(msg, err.message, "error");
+    // The over may have started between the last scoreboard refresh and this submit.
+    if (err.status === 409) refreshScoreboard();
+  } finally {
+    predBusy = false;
+    updatePredSubmit();
   }
 });
 
@@ -795,11 +897,36 @@ async function refreshLeaderboard() {
     const ol = $("leaderboard");
     setMessage($("leaderboardError"), "", "");
     if (!rows.length) { ol.replaceChildren(emptyItem("No predictions yet.")); return; }
-    ol.replaceChildren(...rows.slice(0, 10).map((r) => {
+    const myId = state.user && state.user.id != null ? Number(state.user.id) : null;
+    const prevPoints = state.lbPoints || {};
+    const nextPoints = {};
+    ol.replaceChildren(...rows.slice(0, 10).map((r, i) => {
       const li = document.createElement("li");
-      li.textContent = "User #" + r.userId + " — " + r.points + " pts";
+      li.className = "lb-row";
+      li.style.setProperty("--i", i);
+      const mine = myId !== null && Number(r.userId) === myId;
+      if (mine) li.classList.add("is-me");
+      const name = document.createElement("span");
+      name.className = "lb-name";
+      name.textContent = r.userName || ("User #" + r.userId);
+      if (mine) {
+        const tag = document.createElement("span");
+        tag.className = "lb-you";
+        tag.textContent = "you";
+        name.appendChild(tag);
+      }
+      const pts = document.createElement("span");
+      pts.className = "lb-pts";
+      const total = Number(r.points) || 0;
+      pts.textContent = total + (total === 1 ? " pt" : " pts");
+      if (prevPoints[r.userId] !== undefined && prevPoints[r.userId] !== total) {
+        pts.classList.add("just-scored");
+      }
+      nextPoints[r.userId] = total;
+      li.append(name, pts);
       return li;
     }));
+    state.lbPoints = nextPoints;
   } catch (err) {
     setMessage($("leaderboardError"), "Leaderboard unavailable: " + err.message, "error");
   }
@@ -882,7 +1009,6 @@ function emptyItem(text) {
   li.textContent = text;
   return li;
 }
-async function loadOverSelect() { /* populated by refreshScoreboard */ }
 
 /* ---------- boot ---------- */
 if (state.token) {

@@ -136,23 +136,38 @@
           </ul>
         </section>
 
-        <section class="section" aria-labelledby="predTitle">
+        <section id="predictionCard" class="section prediction" aria-labelledby="predTitle">
           <div class="section-head"><h2 id="predTitle">Predict the next over</h2></div>
+          <p class="pred-help">Call how many runs will be scored in one over. Picks lock at the over's first legal ball, so predict ahead. Exact range = <strong>10 pts</strong>, one range off = <strong>3 pts</strong>.</p>
           <form id="predictionForm">
-            <label for="predOver">Over number</label>
-            <select id="predOver" name="over"></select>
-            <fieldset>
+            <div class="field">
+              <label for="predOver">Over number</label>
+              <select id="predOver" name="over" aria-describedby="predOverHint"></select>
+              <p id="predOverHint" class="field-hint" aria-live="polite">Pick an upcoming over — each over locks at its first legal ball.</p>
+            </div>
+            <fieldset class="bucket-group">
               <legend>Runs in the over</legend>
-              <label><input type="radio" name="bucket" value="0" checked> 0–5</label>
-              <label><input type="radio" name="bucket" value="1"> 6–10</label>
-              <label><input type="radio" name="bucket" value="2"> 11+</label>
+              <label class="bucket-option">
+                <input type="radio" name="bucket" value="0" checked>
+                <span><strong>0–5</strong><small>quiet over</small></span>
+              </label>
+              <label class="bucket-option">
+                <input type="radio" name="bucket" value="1">
+                <span><strong>6–10</strong><small>steady over</small></span>
+              </label>
+              <label class="bucket-option">
+                <input type="radio" name="bucket" value="2">
+                <span><strong>11+</strong><small>big over</small></span>
+              </label>
             </fieldset>
             <p id="predictionMessage" class="message" role="status" hidden></p>
-            <button type="submit" class="primary">Predict</button>
+            <button id="predSubmit" type="submit" class="primary">Predict</button>
           </form>
 
-          <div class="section-head" style="margin-top:2rem"><h2>Leaderboard</h2></div>
-          <ol id="leaderboard" class="leaderboard">
+          <div class="section-head leaderboard-head">
+            <h2 id="leaderboardTitle">Leaderboard</h2>
+          </div>
+          <ol id="leaderboard" class="leaderboard" aria-labelledby="leaderboardTitle">
             <li class="empty">No predictions yet.</li>
           </ol>
           <p id="leaderboardError" class="error" role="alert" hidden></p>

@@ -35,10 +35,17 @@ public class ScorecardService {
             int overNumber,
             int ballInOver,
             double runRate,
+            boolean inningsComplete,
             Ball lastBall) {
 
+        /**
+         * Cricket overs notation: completed overs + balls bowled in the current over.
+         * {@code overNumber}/{@code ballInOver} are the *next* ball (1-based, what the
+         * simulator writes on the ball), so the display subtracts one from each:
+         * 6 legal balls → overNumber 2, ballInOver 1 → "1.0"; 7 legal balls → "1.1".
+         */
         public String oversLabel() {
-            return overNumber - 1 + "." + ballInOver;
+            return overNumber - 1 + "." + (ballInOver - 1);
         }
     }
 
@@ -101,7 +108,7 @@ public class ScorecardService {
             CurrentPlayers current) {
 
         public String oversLabel() {
-            return overNumber - 1 + "." + ballInOver;
+            return overNumber - 1 + "." + (ballInOver - 1);
         }
     }
 
@@ -123,8 +130,10 @@ public class ScorecardService {
         }
         int overNumber = (int) (legalBalls / 6 + 1);
         int ballInOver = (int) (legalBalls % 6 + 1);
+        boolean inningsComplete = legalBalls >= (long) MAX_OVERS * 6 || wickets >= MAX_WICKETS;
         double runRate = legalBalls == 0 ? 0.0 : runs * 6.0 / legalBalls;
-        return new Scoreboard(matchId, innings, runs, wickets, legalBalls, overNumber, ballInOver, runRate, lastBall);
+        return new Scoreboard(matchId, innings, runs, wickets, legalBalls, overNumber, ballInOver, runRate,
+                inningsComplete, lastBall);
     }
 
     public FullScorecard fullScorecard(String matchId, int innings) {

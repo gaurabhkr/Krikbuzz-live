@@ -6,10 +6,13 @@ import com.krikbuzz.krikbuzz_live.match.BallRepository;
 import com.krikbuzz.krikbuzz_live.match.Match;
 import com.krikbuzz.krikbuzz_live.match.MatchRepository;
 import com.krikbuzz.krikbuzz_live.match.ScorecardService;
+import com.krikbuzz.krikbuzz_live.user.User;
 import com.krikbuzz.krikbuzz_live.user.UserRepository;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -19,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class PredictionService {
 
     static final int OVERS_PER_INNINGS = 20;
+    static final int WICKETS_PER_INNINGS = 10;
 
     private final PredictionRepository predictionRepository;
     private final BallRepository ballRepository;
@@ -36,7 +40,7 @@ public class PredictionService {
     public record PredictRequest(int innings, int over, int bucket) {
     }
 
-    /** Creates a prediction; locked/duplicate → 409. */
+    /** Creates a prediction; locked/duplicate/stale innings → 409. */
     @Transactional
     public Prediction create(String email, String matchId, PredictRequest request) {
         Long userId = userRepository.findByEmail(email)
@@ -50,6 +54,14 @@ public class PredictionService {
         }
         if (request.over() < 1 || request.over() > OVERS_PER_INNINGS) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "over out of range");
+        }
+        // A stale page (or a hand-crafted request) must not park a prediction in an
+        // innings that has already finished — it could never be scored.
+        if (request.innings() != match.getCurrentInnings()) {
+            throw new ApiException(HttpStatus.CONFLICT, "predictions are only open for the current innings");
+        }
+        if (inningsComplete(matchId, request.innings())) {
+            throw new ApiException(HttpStatus.CONFLICT, "innings complete: no more overs to predict");
         }
         if (overStarted(matchId, request.innings(), request.over())) {
             throw new ApiException(HttpStatus.CONFLICT, "prediction locked: over already started");
@@ -70,8 +82,19 @@ public class PredictionService {
                 matchId, innings, over, ScorecardService.NON_LEGAL_TYPES) > 0;
     }
 
+    /** An innings is done at 20 overs or 10 wickets (same rule as the simulator). */
+    private boolean inningsComplete(String matchId, int innings) {
+        long legal = ballRepository.countByMatchIdAndInningsAndTypeNotIn(
+                matchId, innings, ScorecardService.NON_LEGAL_TYPES);
+        if (legal >= (long) OVERS_PER_INNINGS * 6) {
+            return true;
+        }
+        return ballRepository.countByMatchIdAndInningsAndWicketTrue(matchId, innings) >= WICKETS_PER_INNINGS;
+    }
+
     /**
-     * Scores every completed, unscored over, then returns the summed leaderboard.
+     * Scores every completed, unscored over, then returns the summed leaderboard
+     * with each fan's display name (falls back to {@code User #id} when unnamed).
      * Exact bucket = 10 pts, adjacent = 3 pts (plan.md §2).
      */
     @Transactional
@@ -79,8 +102,9 @@ public class PredictionService {
         Match match = matchRepository.findById(matchId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "match not found"));
 
-        for (Prediction prediction : predictionRepository.findByMatchIdOrderByPointsDesc(matchId)) {
-            if (prediction.getPoints() == 0 && overComplete(matchId, prediction.getInnings(), prediction.getOver())) {
+        List<Prediction> predictions = predictionRepository.findByMatchIdOrderByPointsDesc(matchId);
+        for (Prediction prediction : predictions) {
+            if (prediction.getPoints() == 0 && overComplete(match, prediction.getInnings(), prediction.getOver())) {
                 int runs = ballRepository.findByMatchIdAndInningsAndOverOrderBySeqAsc(
                                 matchId, prediction.getInnings(), prediction.getOver())
                         .stream().mapToInt(Ball::getTotalRuns).sum();
@@ -95,19 +119,34 @@ public class PredictionService {
         }
 
         Map<Long, Integer> totals = new LinkedHashMap<>();
-        for (Prediction prediction : predictionRepository.findByMatchIdOrderByPointsDesc(matchId)) {
+        for (Prediction prediction : predictions) {
             totals.merge(prediction.getUserId(), prediction.getPoints(), Integer::sum);
         }
+        Map<Long, User> users = userRepository.findAllById(totals.keySet()).stream()
+                .collect(Collectors.toMap(User::getId, Function.identity()));
         return totals.entrySet().stream()
                 .sorted(Map.Entry.<Long, Integer>comparingByValue().reversed())
-                .map(entry -> Map.<String, Object>of("userId", entry.getKey(), "points", entry.getValue()))
+                .map(entry -> Map.<String, Object>of(
+                        "userId", entry.getKey(),
+                        "userName", displayName(users.get(entry.getKey()), entry.getKey()),
+                        "points", entry.getValue()))
                 .toList();
     }
 
-    private boolean overComplete(String matchId, int innings, int over) {
+    private boolean overComplete(Match match, int innings, int over) {
+        // An earlier innings (or a finished current innings) can never receive more
+        // balls, so even a wicket-shortened final over counts as complete.
+        if (innings < match.getCurrentInnings() || inningsComplete(match.getId(), innings)) {
+            return true;
+        }
         long legal = ballRepository.countByMatchIdAndInningsAndOverAndTypeNotIn(
-                matchId, innings, over, ScorecardService.NON_LEGAL_TYPES);
+                match.getId(), innings, over, ScorecardService.NON_LEGAL_TYPES);
         return legal >= 6;
+    }
+
+    private static String displayName(User user, Long userId) {
+        String name = user == null ? null : user.getName();
+        return (name == null || name.isBlank()) ? "User #" + userId : name.trim();
     }
 
     public static int bucketFor(int runs) {

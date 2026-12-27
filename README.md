@@ -372,10 +372,12 @@ Ball frames carry the ball JSON with a `commentary` field. Chat messages arrive 
 
 ### Predictions
 
-- Buckets: `0` = 0–5 runs, `1` = 6–10, `2` = 11+.
-- Locked when the over's **first legal ball** is persisted → `409` if too late.
+- Buckets: `0` = 0–5 runs, `1` = 6–10, `2` = 11+ (total runs in the over, extras included).
+- Locked when the over's **first legal ball** is persisted → `409` if too late (wides/no-balls do not lock). The UI lists the in-progress over as disabled ("in progress (locked)") and preselects the next open over, with a short hint under the over picker.
+- Only the current innings can be predicted → `409` otherwise; once an innings is complete (20 overs or 10 wickets) no more predictions are accepted.
 - Duplicate prediction for the same (user, match, innings, over) → `409` (DB unique).
-- Scoring: 10 pts exact bucket, 3 pts adjacent. Leaderboard accumulates across innings.
+- Scoring: 10 pts exact bucket, 3 pts adjacent. Every completed over is scored (an innings ending on wickets mid-over still scores that over). Leaderboard accumulates across innings, shows fan display names (`User #id` fallback), highlights the signed-in fan, and refreshes live as each over finishes.
+- Overs notation in the UI follows cricket convention: completed overs `.` balls bowled (`1.0` after six legal balls, `1.2` after eight).
 
 ### Chat moderation
 

@@ -50,9 +50,26 @@ class ScorecardServiceTest {
         assertThat(board.legalBalls()).isEqualTo(6);       // wides/no-balls excluded
         assertThat(board.overNumber()).isEqualTo(2);       // 6 legal balls -> over 2
         assertThat(board.ballInOver()).isEqualTo(1);       // ball 7 is 1st of over 2
-        assertThat(board.oversLabel()).isEqualTo("1.1");  // display: 1 over + 1 ball
+        assertThat(board.oversLabel()).isEqualTo("1.0");  // 6 legal balls = 1 completed over, 0 balls into the 2nd
+        assertThat(board.inningsComplete()).isFalse();
         assertThat(board.runRate()).isEqualTo(15.0);       // 15 runs / 6 balls
         assertThat(board.lastBall().isWicket()).isTrue();
+    }
+
+    @Test
+    void oversLabelShowsCompletedOversAndBallsBowledNotTheNextBall() {
+        // 7 legal balls → 1 completed over + 1 ball of the 2nd over → "1.1" (not "1.2").
+        List<Ball> balls = new java.util.ArrayList<>();
+        for (int i = 1; i <= 7; i++) {
+            balls.add(new Ball("demo", i, 1, i <= 6 ? 1 : 2, i <= 6 ? i : 1, BallType.LEGAL, 0, 0, 0,
+                    false, null, "R Sharma", "M Starc"));
+        }
+        when(ballRepository.findByMatchIdAndInningsOrderBySeqAsc("demo", 1)).thenReturn(balls);
+
+        ScorecardService.Scoreboard board = new ScorecardService(ballRepository).scoreboard("demo", 1);
+
+        assertThat(board.oversLabel()).isEqualTo("1.1");
+        assertThat(new ScorecardService(ballRepository).fullScorecard("demo", 1).oversLabel()).isEqualTo("1.1");
     }
 
     @Test

@@ -31,7 +31,7 @@
 │ ├─ ScorecardService           │  recomputes from balls: scoreboard, batting/bowling
 │ │                             │  card, FOW, overs, current players, milestones
 │ ├─ Teams / InningsState       │  static squads; strike-rotation inference for sim
-│ ├─ PredictionService          │  lock + score
+│ ├─ PredictionService          │  lock (current innings only) + score + names
 │ ├─ ChatService                │  rate limit + moderation (422)
 │ └─ AI Service                 │  phrase-bank commentary, grounded ask, usage log
 └──────────────┬────────────────┘
@@ -66,6 +66,9 @@
 | Wicket (legal) | ✅ | 0 | bowled/caught/LBW/stumped/run-out |
 
 Over = 6 legal balls. Innings = 20 overs or 10 wickets. Auto-next innings in same `demo` match; leaderboard accumulates.
+
+- **Overs notation:** stored `over`/`over_number` and the scoreboard's `overNumber`/`ballInOver` are 1-based and point at the *next* ball; every display label uses cricket notation `(overNumber - 1) + "." + (ballInOver - 1)` — 6 legal balls → `1.0`, 8 → `1.2` (the same formula as the per-bowler `overs` field). The UI's prediction picker treats the current over as locked once `ballInOver > 1` (first legal ball bowled) and only offers open overs.
+- **Predictions:** accepted only for the current, unfinished innings; lock at the over's first legal ball; an over scores once it has 6 legal balls **or** the innings has ended (all out mid-over still scores that over). Leaderboard rows are `{userId, userName, points}` (name resolved from `users`, `User #id` fallback).
 
 ## 5. Reconnect replay algorithm (exact)
 

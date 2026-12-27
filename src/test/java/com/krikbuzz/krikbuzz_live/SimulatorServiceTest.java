@@ -132,11 +132,21 @@ class SimulatorServiceTest {
                 continue;
             }
             long dismissedBefore = before.stream().filter(Ball::isWicket).count();
+            long legalAfter = before.stream().filter(ScorecardService::isLegal).count()
+                    + (ScorecardService.isLegal(ball) ? 1 : 0);
+            if (legalAfter >= 120 || dismissedBefore + 1 >= 10) {
+                return; // that wicket ended the innings (all out / 20 overs); no new batter comes in
+            }
             String expectedNewBatter = Teams.BATTING_ORDER.get((int) (dismissedBefore + 2));
             InningsState.State beforeState = InningsState.atEnd(before, Teams.BATTING_ORDER);
             InningsState.State afterWicket = InningsState.atEnd(append(before, ball), Teams.BATTING_ORDER);
-            assertThat(afterWicket.striker()).isEqualTo(expectedNewBatter);
-            assertThat(afterWicket.nonStriker()).isEqualTo(beforeState.nonStriker());
+            // The next batter always comes in; which end they take depends on whether the
+            // wicket ball also ended the over (end-of-over swap → new batter is non-striker).
+            String survivor = beforeState.striker().equals(ball.getBatter())
+                    ? beforeState.nonStriker()
+                    : beforeState.striker();
+            assertThat(List.of(afterWicket.striker(), afterWicket.nonStriker()))
+                    .containsExactlyInAnyOrder(expectedNewBatter, survivor);
 
             Ball next = simulatorService.produce(null);
             if (next.getInnings() != ball.getInnings()) {
